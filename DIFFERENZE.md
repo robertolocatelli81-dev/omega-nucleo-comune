@@ -48,8 +48,13 @@ mettere nell'ambiente ciò che serve, per nome.
 `subprocess.TimeoutExpired` era quello di `subprocess.run`: il suo messaggio ripete l'intero argv, e un argomento può
 essere un segreto (una password, un token, un URL con utente e password dati al programma) che finiva nel traceback e
 nei log. Ora `cmd` è `[programma]` soltanto, con `timeout`, `output` e `stderr` di prima, e l'eccezione non è
-concatenata a quella di subprocess (test `tests/test_secrets.py`, che fallisce su v0.1.0). Misurato anche: l'ambiente
-del chiamante non arriva al figlio (un token in `os.environ` non è nell'ambiente né nell'uscita del figlio).
+concatenata a quella di subprocess (test `tests/test_secrets.py`, che fallisce su v0.1.0). `output` e `stderr` sono dati
+per nome, come fa subprocess: ciò che il figlio ha scritto prima di fermarsi è in quei due attributi, non in `args` né
+nel `repr` dell'errore. Un argomento o una variabile che il sistema non sa codificare (un surrogato isolato, che
+`json.loads` legge da una sequenza `\ud800`) è un `ValueError` che non lo ripete: su POSIX quello di subprocess era
+un `UnicodeEncodeError` con la stringa intera nel `repr`; su Windows ogni stringa si codifica e nulla cambia. Misurato
+anche: l'ambiente del chiamante non arriva al figlio (un token in `os.environ` non è nell'ambiente né nell'uscita del
+figlio).
 
 ## create_exclusive / create_private / private_tmpdir — `nucleo/files.py`
 

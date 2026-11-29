@@ -41,7 +41,9 @@ Where each function comes from and what changed: DIFFERENZE.md.
 ## 0.1.1 (29 November 2026)
 
 - `run_program`: on a timeout, `subprocess.TimeoutExpired` names the program alone (`cmd` is `[program]`); in 0.1.0
-  its message repeated every argument, a password or a token given to the program included.
+  its message repeated every argument, a password or a token given to the program included. What the child wrote is
+  in `output` and `stderr`, not in the `repr`. On POSIX an argument or a variable the system cannot encode (a lone
+  surrogate) is a `ValueError` that does not repeat it.
 - `json_loads_bounded`: bytes not in their encoding are a `UnicodeDecodeError` holding the bytes refused alone; in
   0.1.0 its `repr` showed the whole text read (a key file, a token).
 - `tests/test_secrets.py`: a canary in every input that can hold a secret, searched in every output (both tests above

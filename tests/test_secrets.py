@@ -12,15 +12,17 @@ hold a secret (counted with grep on v0.1.0, 83d3972, 28/11/2026: every raise, %r
   create_private / private_tmpdir   what the caller writes in them: the file and folder are the owner's alone
                 (0600 / 0700 whatever the umask; on Windows the access list of the owner alone)
 
-Not secrets, and repeated by the errors on purpose: a program name (argv[0]), the prefix, suffix and folder of a new
-file, a type name. canonicalize's errors name types and code points only. The attribute `doc` of a JSONDecodeError holds
-the text read, as Python's json defines it; it is in none of the outputs above.
+Not secrets, and repeated by the errors on purpose: a program name (argv[0]), the folder a program runs in (cwd), the
+prefix, suffix and folder of a new file, a type name. canonicalize's errors name types and code points only. The
+attribute `doc` of a JSONDecodeError holds the text read, as Python's json defines it (a pickle of the error carries
+it too); it is in none of the outputs above.
 
 Searched raw, as any 12-character piece, in hex, HEX, decimal, base64 and base64url at each offset. Positive control:
 the search finds each form, and a producer that leaks (subprocess.run's own TimeoutExpired) is found. On v0.1.0 the
 tests marked "fails on 0.1.0" fail."""
 import base64
 import hashlib
+import json
 import os
 import re
 import stat
@@ -145,6 +147,40 @@ class RunProgram(Base):
         self.assertEqual(os.path.normcase(os.path.dirname(e.cmd[0])), os.path.normcase(folder))
         self.assertEqual(e.timeout, 1)
 
+    def test_a_timeout_does_not_show_what_the_child_wrote(self):
+        """The child may write a secret (its input, an argument, what it decrypted) before it hangs: that is in
+        `output` and `stderr`, which the caller asked for, not in the repr or the arguments of the error."""
+        folder, name, env = python()
+        code = ("import sys, time; sys.stdout.write(sys.stdin.read()); sys.stdout.flush(); "
+                "sys.stderr.write(sys.argv[1]); sys.stderr.flush(); time.sleep(60)")
+        with mock.patch.dict(os.environ, {"PATH": folder}):
+            with self.assertRaises(subprocess.TimeoutExpired) as cm:
+                run_program([name, "-c", code, PASSWORD], env=env, timeout=3, input=TOKEN.encode())
+        e = cm.exception
+        self.assertIn("raw", found(TOKEN.encode(), e.output))     # control: the child did write them
+        self.assertIn("raw", found(PASSWORD.encode(), e.stderr))
+        self.none("TimeoutExpired", *what_an_error_shows(e))
+        self.assertEqual(len(e.args), 2)
+
+    def test_what_the_system_cannot_encode_is_not_repeated(self):
+        """A lone surrogate (json.loads reads one from an escape): subprocess's UnicodeEncodeError holds the whole
+        str. On Windows every str is encoded, and the program runs."""
+        folder, name, env = python()
+        calls = [
+            lambda: run_program([name, "-c", "pass", TOKEN + "\ud800"], env=env, timeout=60),
+            lambda: run_program([name, "-c", "pass"], env=dict(env, K=PASSWORD + "\ud800"), timeout=60),
+            lambda: run_program([name, "-c", "pass"], env=dict(env, **{TOKEN + "\ud800": "v"}), timeout=60),
+        ]
+        with mock.patch.dict(os.environ, {"PATH": folder}):
+            for i, call in enumerate(calls):
+                try:
+                    r = call()
+                except ValueError as e:
+                    self.assertNotEqual(os.name, "nt")
+                    self.none("unencodable %d" % i, *what_an_error_shows(e))
+                else:
+                    self.assertEqual((os.name, r.returncode), ("nt", 0))
+
     def test_a_refusal_repeats_no_value(self):
         folder, name, env = python()
         calls = [
@@ -180,7 +216,7 @@ class JsonLoadsBounded(Base):
         yield "bytes, UTF-32 with a bad code point", t.encode("utf-32-be")[:-4] + b"\x7f\xff\xff\xff"
         yield "bytearray, invalid UTF-8", bytearray(t.encode() + b"\xc3")
 
-    def test_an_error_repeats_no_piece_of_the_text(self):   # fails on 0.1.0 (the three bytes decoding cases)
+    def test_an_error_repeats_no_piece_of_the_text(self):   # fails on 0.1.0 (the four decoding cases)
         for what, text in self.cases():
             with self.subTest(what):
                 with self.assertRaises(ValueError) as cm:
@@ -188,15 +224,25 @@ class JsonLoadsBounded(Base):
                 self.none(what, *what_an_error_shows(cm.exception))
 
     def test_a_decode_error_keeps_its_type_and_position(self):
-        bad = self.TEXT.encode().replace(TOKEN.encode(), TOKEN[:20].encode() + b"\xff")
-        with self.assertRaises(UnicodeDecodeError) as cm:
-            json_loads_bounded(bad)
-        try:
-            bad.decode("utf-8")
-        except UnicodeDecodeError as e:
-            want = e
-        self.assertEqual(str(cm.exception), str(want))
-        self.assertEqual((cm.exception.start, cm.exception.end), (want.start, want.end))
+        """In each encoding: the message, the encoding, the reason and the positions of the decoder's own error, and
+        an object of zeros and the bytes refused, nothing more of the text."""
+        seen = set()
+        for what, text in self.cases():
+            if isinstance(text, str):
+                continue
+            with self.subTest(what):
+                with self.assertRaises(UnicodeDecodeError) as cm:
+                    json_loads_bounded(text)
+                try:
+                    bytes(text).decode(json.detect_encoding(bytes(text)), "surrogatepass")
+                except UnicodeDecodeError as e:
+                    want = e
+                got = cm.exception
+                self.assertEqual((str(got), got.encoding, got.reason, got.start, got.end),
+                                 (str(want), want.encoding, want.reason, want.start, want.end))
+                self.assertEqual(got.object, bytes(want.start) + bytes(text)[want.start:want.end])
+                seen.add((want.encoding, want.end - want.start))
+        self.assertEqual(seen, {("utf-8", 1), ("utf-16-le", 1), ("utf-32-be", 4)})   # more than one encoding and length
 
     def test_the_text_is_read(self):   # control: the bench reads a text that holds the secrets
         self.assertEqual(json_loads_bounded(self.TEXT.encode("utf-16"))["token"], TOKEN)
