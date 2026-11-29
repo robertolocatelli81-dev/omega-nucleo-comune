@@ -46,5 +46,5 @@ Where each function comes from and what changed: DIFFERENZE.md.
   surrogate) is a `ValueError` that does not repeat it.
 - `json_loads_bounded`: bytes not in their encoding are a `UnicodeDecodeError` holding the bytes refused alone; in
   0.1.0 its `repr` showed the whole text read (a key file, a token).
-- `tests/test_secrets.py`: a canary in every input that can hold a secret, searched in every output (both tests above
+- `tests/test_secrets.py`: a canary in every input that can hold a secret, searched in every output (5 of its 13 tests
   fail on 0.1.0). Each work that copies the core takes the change with `nucleo_sync.py copy`.
