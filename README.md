@@ -4,7 +4,7 @@ The common core of Roberto Locatelli's works. The works stay separate; the core 
 copies it into each of them (vendoring), with a manifest of sha256 digests: every work stays installable alone, with
 no new dependency, and its CI tells a copy that was changed or left behind.
 
-Version 0.1.0. Standard library only, Python >= 3.9, Linux, macOS and Windows. Licence Apache-2.0 (LICENSE, NOTICE).
+Version 0.1.1. Standard library only, Python >= 3.9, Linux, macOS and Windows. Licence Apache-2.0 (LICENSE, NOTICE).
 
 | Module | Functions |
 |---|---|
@@ -38,7 +38,7 @@ checks its sha256); its vectors are not kept here (DIFFERENZE.md, section «Vett
 
 Where each function comes from and what changed: DIFFERENZE.md.
 
-## Unreleased
+## 0.1.1 (29 November 2026)
 
 - `run_program`: on a timeout, `subprocess.TimeoutExpired` names the program alone (`cmd` is `[program]`); in 0.1.0
   its message repeated every argument, a password or a token given to the program included.

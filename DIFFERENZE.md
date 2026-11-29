@@ -44,7 +44,7 @@ lo comprende; è `run_program` che non lo avvia.
 Nota per Windows: con `env={}` molti programmi non partono (Python stesso chiede `SystemRoot`); spetta al chiamante
 mettere nell'ambiente ciò che serve, per nome.
 
-**Non rilasciato (28/11/2026): un argomento non esce più dall'errore di tempo scaduto.** In v0.1.0 il
+**v0.1.1 (29/11/2026; misurato il 28/11): un argomento non esce più dall'errore di tempo scaduto.** In v0.1.0 il
 `subprocess.TimeoutExpired` era quello di `subprocess.run`: il suo messaggio ripete l'intero argv, e un argomento può
 essere un segreto (una password, un token, un URL con utente e password dati al programma) che finiva nel traceback e
 nei log. Ora `cmd` è `[programma]` soltanto, con `timeout`, `output` e `stderr` di prima, e l'eccezione non è
@@ -95,7 +95,7 @@ com'era alla fine. Vale fino a 512 livelli: con `max_depth` più alto, oltre 512
 Misurato: la scansione di un testo di ~4 milioni di caratteri alloca meno di 64 KiB (tracemalloc, test
 `ConstantMemory`).
 
-**Non rilasciato (28/11/2026): un testo che non è nella sua codifica non esce più dall'errore.** In v0.1.0 il
+**v0.1.1 (29/11/2026; misurato il 28/11): un testo che non è nella sua codifica non esce più dall'errore.** In v0.1.0 il
 `UnicodeDecodeError` era quello del decodificatore, il cui `object` è il testo intero, mostrato da `repr` (e da ogni log
 con `%r`): un file di chiave o un token letto come bytes usciva tutto. Ora l'errore ha lo stesso tipo, lo stesso
 messaggio e le stesse posizioni, e `object` tiene soltanto i byte rifiutati, al loro posto (prima di loro, zeri). Il
