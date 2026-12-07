@@ -143,7 +143,7 @@ class ClosedManifest(_Tmp):
         for v in wrong + ["F" * 64, " " + "0" * 63]:
             m = self.good()
             m["files"]["jsonio.py"] = v
-            want = ("manifest_unreadable:JsonTooDeepToRead" if isinstance(v, (list, dict)) else
+            want = ("manifest_unreadable:too_deep" if isinstance(v, (list, dict)) else
                     "file_modified:jsonio.py" if v == "0" * 64 else "manifest_bad_value:files.jsonio.py")
             self.assertEqual(self._reason_for(m), want, repr(v))   # a container there is a third level: too deep
 
@@ -160,7 +160,7 @@ class ClosedManifest(_Tmp):
             self.assertTrue(self._reason_for(raw=raw).startswith(("manifest_unreadable", "manifest_too_large")), raw[:8])
         for raw in (b"[]", b"1", b'"x"', b"null"):
             self.assertEqual(self._reason_for(raw=raw), "manifest_not_an_object", raw)
-        self.assertEqual(self._reason_for(raw=b'{"files": {"a": {"b": 1}}}'), "manifest_unreadable:JsonTooDeepToRead")
+        self.assertEqual(self._reason_for(raw=b'{"files": {"a": {"b": 1}}}'), "manifest_unreadable:too_deep")
 
     def test_a_destination_on_another_drive_is_a_usage_error(self):
         """Windows: os.path.commonpath raises ValueError for paths of two drives (control with ntpath)."""

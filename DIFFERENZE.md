@@ -107,6 +107,29 @@ messaggio e le stesse posizioni, e `object` tiene soltanto i byte rifiutati, al 
 `JSONDecodeError` di `json` non ripete il testo né nel messaggio né nel `repr`; il suo attributo `doc` lo tiene, come
 lo definisce Python, e non è cambiato.
 
+## json_loads_strict — `nucleo/jsonio.py` (0.2.0, 07/12/2026)
+
+Modelli letti (non copiati): `core/strict_json.py` di OMEGA (`loads`, 07/11/2026) e `loads_strict` di omega-evidence
+(`omega_evidence/ledger.py`). Regola scritta nel README («Strict JSON», versione 0.2.0), con fonti e data.
+
+Uguale a OMEGA: un motivo da un elenco chiuso; BOM e bytes non UTF-8 rifiutati; nomi ripetuti, costanti NaN/Infinity,
+numeri non finiti rifiutati; profondità contata prima del parser; l'eccezione è un `ValueError`.
+
+Diverso, e perché: nomi dei motivi in inglese come il resto del nucleo; testo dopo il valore ha un motivo suo
+(`trailing_data`); interi oltre 4300 cifre rifiutati da noi prima di `int()`, anche se il processo ha tolto o abbassato
+il limite di Python (CVE-2020-10735); surrogati e non-caratteri cercati sui valori letti (una coppia corretta diventa
+un solo carattere: ciò che resta è solitario); non-caratteri rifiutati come vuole RFC 7493 §2.1 (OMEGA non li
+rifiuta); niente limite ±(2^53-1) né divieto dei float come in omega-evidence: sono regole di quel formato, non di
+JSON. Come `json_loads_bounded` 0.1.1: `_RecursionHeadroom` intorno al parser, e nessun errore ripete il testo — ogni
+`JsonRefused` è sollevato fuori dal gestore dell'errore che lo causa (il `UnicodeDecodeError` concatenato porterebbe
+il testo intero) e per i numeri il dettaglio è la lunghezza, non le cifre. Misurato con tre mutanti: sollevare dentro
+il gestore (4 casi trovati da test_secrets), il dettaglio con le cifre (trovato da test_jsonio_strict), il dettaglio
+con `e.doc` (5 casi trovati da test_secrets).
+
+Usato da `nucleo_sync.read_manifest` al posto di `json_loads_bounded` con il proprio controllo dei duplicati: i motivi
+del manifesto restano `manifest_duplicate_key:<nome>`; gli altri diventano `manifest_unreadable:<motivo>` (prima
+`manifest_unreadable:<classe dell'eccezione>`; per la profondità `JsonTooDeepToRead`, ora `too_deep`).
+
 ## canonical_json — `nucleo/canonical.py`
 
 Due funzioni, ognuna chiamata per nome:

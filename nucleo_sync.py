@@ -27,7 +27,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
 from nucleo import __version__  # noqa: E402
 from nucleo.files import create_exclusive  # noqa: E402
-from nucleo.jsonio import json_loads_bounded  # noqa: E402
+from nucleo.jsonio import JsonRefused, json_loads_strict  # noqa: E402
 from nucleo.programs import run_program  # noqa: E402
 
 FORMAT = "omega-nucleo-manifest/1"
@@ -99,15 +99,6 @@ def core_commit() -> str:
     return commit
 
 
-def _no_duplicates(pairs):
-    out = {}
-    for k, v in pairs:
-        if k in out:
-            raise Refused("manifest_duplicate_key:%s" % k)
-        out[k] = v
-    return out
-
-
 def read_manifest(path: str) -> dict:
     """The manifest at `path`, checked against its closed format; Refused with the reason otherwise."""
     try:
@@ -115,10 +106,13 @@ def read_manifest(path: str) -> dict:
             raw = f.read(1 << 20)
         if len(raw) >= 1 << 20:
             raise Refused("manifest_too_large")
-        m = json_loads_bounded(raw.decode("utf-8"), max_depth=2, object_pairs_hook=_no_duplicates)
+        m = json_loads_strict(raw, max_depth=2)
     except Refused:
         raise
-    except (OSError, ValueError, UnicodeDecodeError) as e:
+    except JsonRefused as e:
+        raise Refused("manifest_duplicate_key:%s" % e.detail if e.reason == "duplicate_key" else
+                      "manifest_unreadable:%s" % e.reason) from None
+    except (OSError, ValueError) as e:
         raise Refused("manifest_unreadable:%s" % type(e).__name__) from None
     if not isinstance(m, dict):
         raise Refused("manifest_not_an_object")

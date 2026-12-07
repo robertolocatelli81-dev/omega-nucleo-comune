@@ -8,7 +8,7 @@ hold a secret (counted with grep on v0.1.0, 83d3972, 28/11/2026: every raise, %r
   run_program   argv[1:] (a password, a token, a URL with user info given to the program: the child receives them,
                 that is the call), env (the child receives it, and only it), input (the child's standard input); the
                 caller's own environment, which must NOT reach the child
-  json_loads_bounded   the text read (a key file, a JWK, a token response)
+  json_loads_bounded, json_loads_strict   the text read (a key file, a JWK, a token response)
   create_private / private_tmpdir   what the caller writes in them: the file and folder are the owner's alone
                 (0600 / 0700 whatever the umask; on Windows the access list of the owner alone)
 
@@ -35,7 +35,7 @@ from unittest import mock
 
 import _common
 from nucleo.files import create_private, private_tmpdir
-from nucleo.jsonio import json_loads_bounded
+from nucleo.jsonio import JsonRefused, json_loads_bounded, json_loads_strict
 from nucleo.programs import run_program
 
 _H = hashlib.sha256(b"omega-nucleo-comune test_secrets canary").digest()        # a test value, not anyone's
@@ -246,6 +246,37 @@ class JsonLoadsBounded(Base):
 
     def test_the_text_is_read(self):   # control: the bench reads a text that holds the secrets
         self.assertEqual(json_loads_bounded(self.TEXT.encode("utf-16"))["token"], TOKEN)
+
+
+class JsonLoadsStrict(JsonLoadsBounded):
+    """Every reason of json_loads_strict, on a text that holds the secrets: no piece of them in what the error shows,
+    its chained exceptions included (a UnicodeDecodeError would carry the whole text)."""
+
+    def strict_cases(self):
+        t = self.TEXT
+        for what, text in self.cases():
+            yield what, text
+        yield "duplicate name", t[:-1] + ',"token":"%s"}' % TOKEN
+        yield "NaN", t[:-1] + ',"n":NaN}'
+        yield "not finite", t.replace('"%s"' % TOKEN, "1" + "0" * 400 + ".0")
+        yield "integer too long", t.replace('"%s"' % TOKEN, str(int.from_bytes(KEY, "big")) * 200)
+        yield "lone surrogate", t.replace(TOKEN, TOKEN[:20] + "\\ud800" + TOKEN[20:])
+        yield "noncharacter", t.replace(TOKEN, TOKEN[:20] + "\\ufdd0" + TOKEN[20:])
+        yield "bom", b"\xef\xbb\xbf" + t.encode()
+        yield "UTF-16", t.encode("utf-16")
+
+    def test_a_refusal_repeats_no_piece_of_the_text(self):
+        reasons = set()
+        for what, text in self.strict_cases():
+            with self.subTest(what):
+                with self.assertRaises(JsonRefused) as cm:
+                    json_loads_strict(text)
+                reasons.add(cm.exception.reason)
+                self.none(what, *what_an_error_shows(cm.exception))
+        self.assertEqual(len(reasons), 11)   # all but input_type
+
+    def test_the_strict_text_is_read(self):   # control: the same text, read
+        self.assertEqual(json_loads_strict(self.TEXT.encode())["token"], TOKEN)
 
 
 class PrivateFiles(Base):
