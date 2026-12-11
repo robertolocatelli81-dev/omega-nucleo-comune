@@ -176,3 +176,15 @@ Nuovo in questo repository (nessuna fonte). Dopo la revisione del 25/11/2026:
 - Il commit stampato è quello che il manifest dichiara: `check` confronta i file con il nucleo, non il commit.
 - I nomi stampati (chiavi del manifest, file, cartelle) stanno su una riga: un a-capo in un nome non scrive una riga
   `OK` finta, un surrogato spaiato non ferma la stampa.
+
+## Controlli con openssl — `nucleo/openssl.py` (0.3.0, 11/12/2026)
+
+Fonti: ap2 ec5e608, omega-evidence dac3d5b, agent-payment-chain 498b715 (stesso algoritmo, tre copie). **Cambiato:**
+
+- l'avvio passa da `run_program`: ambiente dato dal chiamante, mai la cartella corrente, mai gli argomenti nell'errore;
+- crash, tempo scaduto, opzione ignota e programma assente sono tutti `NotRun`; apc non aveva il crash, omega-evidence nemmeno;
+- l'opzione ignota conta solo con uscita diversa da 0: con uscita 0 openssl ha risposto;
+- un blocco PEM di qualunque altro tipo, non solo `TRUSTED`, fa fermare `anchors_above` (regola di cryptovalid e cra).
+
+Resta fuori: la scelta dei pin uno alla volta di cra e cryptovalid, che usano `-partial_chain` e non hanno bisogno della radice.
+`nucleo/mldsa.py`: la prova di ap2 `pqcrypto/sigsuite.py`, con il nome della classe come parametro chiuso.

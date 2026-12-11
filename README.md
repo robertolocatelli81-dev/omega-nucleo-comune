@@ -4,13 +4,15 @@ The common core of Roberto Locatelli's works. The works stay separate; the core 
 copies it into each of them (vendoring), with a manifest of sha256 digests: every work stays installable alone, with
 no new dependency, and its CI tells a copy that was changed or left behind.
 
-Version 0.2.0. Standard library only, Python >= 3.9, Linux, macOS and Windows. Licence Apache-2.0 (LICENSE, NOTICE).
+Version 0.3.0. Standard library only, Python >= 3.9, Linux, macOS and Windows. Licence Apache-2.0 (LICENSE, NOTICE).
 
 | Module | Functions |
 |---|---|
 | `nucleo/programs.py` | `which_absolute(name)`: a program of an absolute PATH folder (on Windows one that names its drive), never the current folder; `run_program(argv, env=, timeout=)`: no shell (on Windows a `.bat` or `.cmd` file is refused: the system would run it through `cmd.exe`), the environment given and nothing else, stdin empty |
 | `nucleo/files.py` | `create_exclusive`, `create_private`, `private_tmpdir`: a random name, `O_CREAT\|O_EXCL\|O_NOFOLLOW`, at most 64 tries and only on a name already taken; on Windows the access list of the owner alone, and a name the system reserves is refused |
 | `nucleo/jsonio.py` | `json_loads_strict(s, max_depth=512)`: the loader for data from outside, under the rule "Strict JSON" below; `json_loads_bounded(s, max_depth=512)`: nesting refused by a linear scan before the parser, the same bound on every Python, every encoding json.loads reads and wherever the caller stands in its stack (no other rule: duplicates, NaN, a BOM in bytes pass as in json.loads) |
+| `nucleo/openssl.py` | `run_openssl(args, env=, timeout=)`: openssl's answer, or `NotRun`; `anchors_above(...)`; `CHAIN`: the options of a chain check. Rule "A check by openssl" below |
+| `nucleo/mldsa.py` | `mldsa_private_class(level)`: the private key class of `cryptography` for ML-DSA-44, -65 or -87 when the ALGORITHM is there, else None: the module `mldsa` can be there without it (the Linux wheel of 47.0.0) |
 | `nucleo/canonical.py` | `canonical_json_sorted_ascii` (the form of the current formats, NaN refused) and `canonical_json_jcs` (RFC 8785) |
 
 ## Strict JSON (rule of version 0.2.0)
@@ -41,6 +43,26 @@ Allowed and kept as they are: any JSON value at the top, whitespace around it, i
 (beyond ±(2^53-1) RFC 7493 §2.2 says only that a receiver may not keep them exact: a work that needs that bound checks
 it after reading), floats as Python floats.
 
+## A check by openssl (rule of version 0.3.0)
+
+1. **An answer, or no check.** openssl that is absent, does not start, gives no answer in time, ends by a crash (a signal; on
+   Windows an NTSTATUS error, 0xC0000000 or more) or does not know an option of the command made no check: `NotRun`, whose
+   `reason` is one of `NOT_RUN`. It says nothing of the input, and the work reports "not checked here", never "not valid".
+   An option is unknown when the FIRST words on stderr say so (OpenSSL 1.1.1, 3.x and LibreSSL each in its own words):
+   later lines can repeat text of the token. The error names the command, never its arguments or what openssl wrote.
+2. **No link signed with MD5 or SHA-1.** `CHAIN` is `-auth_level 1 -propquery ""`, for `openssl verify` and `openssl ts -verify`:
+   OpenSSL 1.1.1 accepts SHA-1 at level 1 (measured with 1.1.1w), does not know the second option, and is so `NotRun`. The signature of an anchor on itself is not read. A system policy that allows SHA-1 (Red Hat's
+   crypto-policies) prevails for SHA-1, not for MD5. A work that accepts SHA-1 and says so leaves these options out, and does not
+   use `anchors_above`.
+3. **The order of the anchors decides nothing.** openssl builds a chain on one certificate of the issuer's name, and which
+   one is not the order given on every system. When a check is refused, `anchors_above` gives the file of the anchors that
+   signed the certificate, or one another; the work runs its WHOLE check again on it. It gives no verdict, and nothing the
+   caller did not supply is trusted.
+4. **A subset never drops a refusal.** `anchors_above` gives None, and the first answer stands, when the file has fewer than
+   two certificates, when it holds any PEM block but `CERTIFICATE` / `X509 CERTIFICATE` (a `TRUSTED CERTIFICATE` can carry
+   `openssl x509 -addreject`), when a `-----BEGIN` does not start its line, when openssl cannot load the file, and when the
+   anchors found are all or none.
+
 ## Copy and check
 
 ```
@@ -52,7 +74,7 @@ python3 nucleo_sync.py check <repo>                 # 0 identical, 1 modified/st
 `node_modules`; a folder it cannot list, or a linked folder with a manifest in it, is a refusal. The commit it prints is
 the one the manifest names: what it compares is the files. `copy` never writes through a link.
 
-The vendored folder holds the five modules, LICENSE, NOTICE and `NUCLEO_MANIFEST.json`. The work marks it
+The vendored folder holds the seven modules, LICENSE, NOTICE and `NUCLEO_MANIFEST.json`. The work marks it
 `<pkg>/_nucleo/** -text` in `.gitattributes`, so that every system checks out the bytes the manifest names.
 
 ## Tests
@@ -65,6 +87,11 @@ python3 -m unittest discover -s tests -v
 checks its sha256); its vectors are not kept here (DIFFERENZE.md, section «Vettori di RFC 8785»).
 
 Where each function comes from and what changed: DIFFERENZE.md.
+
+## 0.3.0 (not released)
+
+- `nucleo/openssl.py` and `nucleo/mldsa.py`: the rule "A check by openssl" and the test that ML-DSA is there, written once
+  where each work had its own copy. Details: CHANGELOG.md.
 
 ## 0.2.0 (7 December 2026)
 

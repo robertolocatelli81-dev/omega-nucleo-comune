@@ -305,8 +305,9 @@ class PrivateFiles(Base):
 
 class TheCoreSaysNothingElse(unittest.TestCase):
     """The census, fixed: the only variables of the caller's environment the core reads are PATH, PATHEXT and
-    SystemRoot (the location of programs, never handed to a child); nothing in it prints, logs or opens a file to
-    write; a child is started only by run_program and by the access-list setter (whoami, fixed arguments)."""
+    SystemRoot (the location of programs, never handed to a child); nothing in it prints or logs; the only files
+    it opens by name are those of `anchors_above`, which hold certificates; a child is started only by run_program
+    and by the access-list setter (whoami, fixed arguments)."""
 
     def source(self):
         folder = os.path.join(_common.ROOT, "nucleo")
@@ -315,14 +316,18 @@ class TheCoreSaysNothingElse(unittest.TestCase):
 
     def test_census(self):
         src = self.source()
-        self.assertEqual(sorted(src), ["__init__.py", "canonical.py", "files.py", "jsonio.py", "programs.py"])
+        self.assertEqual(sorted(src), ["__init__.py", "canonical.py", "files.py", "jsonio.py", "mldsa.py", "openssl.py",
+                                       "programs.py"])
         every = "\n".join(src.values())
         self.assertEqual(set(re.findall(r"""environ(?:\.get\(|\[)\s*["'](\w+)["']""", every)),
                          {"PATH", "PATHEXT", "SystemRoot"})
         self.assertEqual(len(re.findall(r"\bos\.environ\b", every)), 3)
-        for word in (r"\bprint\(", r"\blogging\b", r"\bsys\.std(out|err)\b", r"\bwarnings\b", r"(?<![.\w])open\(",
-                     r"getenv"):
+        for word in (r"\bprint\(", r"\blogging\b", r"\bsys\.std(out|err)\b", r"\bwarnings\b", r"getenv"):
             self.assertIsNone(re.search(word, every), word)
+        # 0.3.0: anchors_above reads the caller's anchors and writes certificates in the caller's private folder
+        opened = {n: re.findall(r"(?<![.\w])open\(.*", s) for n, s in src.items()}
+        self.assertEqual({n: lines for n, lines in opened.items() if lines},
+                         {"openssl.py": ['open(ca_file, "rb") as f:', 'open(path, "wb") as f:']})
         self.assertEqual(sorted(n for n, s in src.items() if re.search(r"subprocess\.(run|Popen|call|check_)", s)),
                          ["files.py", "programs.py"])
         self.assertEqual(len(re.findall(r"subprocess\.run\(", src["files.py"])), 1)

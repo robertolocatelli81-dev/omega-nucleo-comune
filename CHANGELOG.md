@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.0 — not released
+
+- `nucleo/openssl.py`: `run_openssl`, `NotRun` (`reason`, one of the 5 of `NOT_RUN`), `crashed`, `CHAIN`,
+  `anchors_above`. Rule "A check by openssl" in README.md. It was written in ap2-evidence-pack 1.11.3, omega-evidence 0.15.1
+  and agent-payment-chain 0.21.12, in preparation on 2026-12-11, each with its copy; the copies differed: with an openssl
+  killed by a signal the first said the check was not run, the last that the token was refused (`exit -11`, measured on
+  2026-12-11 on 498b715).
+- `nucleo/mldsa.py`: `mldsa_private_class`. The module `mldsa` of `cryptography` is not the algorithm: the Linux wheel of
+  47.0.0 has the first alone.
+- A module may import another of the folder by a relative name (`openssl.py` uses `programs.run_program`).
+- A copy made with 0.2.0 is `stale` for `nucleo_sync.py check` of 0.3.0, as at every version.
+- CI: Linux and Windows on ARM64, macOS 15, macOS on Intel; gitleaks on the history and on the files.
+
 ## 0.2.0 — 2026-12-07
 
 - `nucleo/jsonio.py`: `json_loads_strict(s, max_depth=512)`, `JsonRefused` (a `ValueError` with `reason`/`detail`),
