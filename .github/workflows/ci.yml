@@ -58,6 +58,18 @@ jobs:
         env:
           NUCLEO_RFC8785: ${{ runner.temp }}/rfc8785.txt
         run: python -m unittest discover -s tests -v
+      # the step above takes the openssl of the runner (1.1.1 on macos-15 on ARM64), and skips the chains below OpenSSL 3
+      - name: The chains on OpenSSL 3 (a skip is a failure here)
+        shell: bash
+        env:
+          NUCLEO_REQUIRE_OPENSSL3: "1"
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            brew list openssl@3 >/dev/null 2>&1 || brew install openssl@3
+            export PATH="$(brew --prefix openssl@3)/bin:$PATH"
+          fi
+          openssl version
+          python tests/test_openssl.py -v Chains
 
   lint:
     runs-on: ubuntu-latest

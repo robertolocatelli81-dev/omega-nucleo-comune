@@ -17,7 +17,9 @@ from nucleo import openssl as O
 ENV = dict(os.environ)
 EXT = ("[ ca ]\nbasicConstraints = critical,CA:TRUE\nkeyUsage = critical,keyCertSign\nsubjectKeyIdentifier = none\n"
        "authorityKeyIdentifier = none\n[ tsa ]\nextendedKeyUsage = critical,timeStamping\nbasicConstraints = CA:FALSE\n"
-       "subjectKeyIdentifier = none\nauthorityKeyIdentifier = none\n[ req ]\ndistinguished_name = dn\n[ dn ]\n")
+       "subjectKeyIdentifier = none\nauthorityKeyIdentifier = none\n[ ca0 ]\nbasicConstraints = critical,CA:TRUE,pathlen:0\n"
+       "keyUsage = critical,keyCertSign\nsubjectKeyIdentifier = none\nauthorityKeyIdentifier = none\n"
+       "[ req ]\ndistinguished_name = dn\n[ dn ]\n")
 DIGEST = "ab" * 32
 
 
@@ -150,7 +152,7 @@ class Certificates(unittest.TestCase):
             self.assertEqual(len(O._certificates(pem)), n, pem)
 
 
-@unittest.skipUnless(_openssl3(), "OpenSSL 3.0 or later is needed")
+@unittest.skipUnless(_openssl3() or os.environ.get("NUCLEO_REQUIRE_OPENSSL3"), "OpenSSL 3.0 or later is needed")
 class Chains(unittest.TestCase):
     """rules 2, 3 and 4 on real chains: RSA, for ECDSA has no MD5 identifier; no key identifiers, so the name alone links"""
 
@@ -243,6 +245,23 @@ class Chains(unittest.TestCase):
         ca = self.put("cas.pem", b"".join(self.pem(c) for c in ("sub", "long", "mid", "root")))
         with open(O.anchors_above(self.p("tsa.crt"), ca, [], self.d, run), "rb") as f:
             self.assertEqual(f.read().split(), (self.pem("sub") + self.pem("root")).split())    # the shortest path
+
+    def test_a_limit_of_one_of_two_certificates(self):
+        """one CA, two certificates: the pathlen of one refuses a path that the other allows, in every order"""
+        self.cert("root", "r", "ca")
+        self.cert("sub", "s", "ca", "root")
+        self.do("x509", "-req", "-in", self.p("sub.csr"), "-CA", self.p("root.crt"), "-CAkey", self.p("root.key"),
+                "-set_serial", "8", "-sha256", "-days", "2", "-extfile", self.p("ext.cnf"), "-extensions", "ca0", "-out",
+                self.p("short.crt"))
+        self.cert("low", "l", "ca", "sub")
+        self.cert("tsa", "t", "tsa", "low")
+        answers = [self.check("tsa", order) for order in itertools.permutations(["root", "sub", "short", "low"])]
+        self.assertEqual({a[1] for a in answers}, {True})
+        self.assertIn(False, {a[0] for a in answers})        # the control
+        self.assertFalse(self.check("tsa", ["root", "short", "low"])[1])
+        ca = self.put("cas.pem", b"".join(self.pem(c) for c in ("root", "short", "sub", "low")))
+        with mock.patch.object(O, "PATHS", 2):               # the bound: no path, the first answer stands
+            self.assertIsNone(O.anchors_above(self.p("tsa.crt"), ca, [], self.d, run))
 
     def test_a_refusal_is_never_dropped(self):
         for n in ("root", "twin"):

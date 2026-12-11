@@ -187,6 +187,8 @@ Fonti: ap2 ec5e608, omega-evidence dac3d5b, agent-payment-chain 498b715 (stesso 
 - un blocco PEM di qualunque altro tipo, non solo `TRUSTED`, fa fermare `anchors_above` (regola di cryptovalid e cra);
 - `anchors_above` dà UN cammino fino a una radice, non tutte le ancore che firmano: con due certificati della stessa CA (uno
   senza radice nel file, o firmato SHA-1) la copia di apc dava un esito diverso secondo l'ordine del file (misurato; le altre due hanno lo stesso ciclo);
+- `anchors_above` prova ogni cammino (al più 256), non solo il primo che arriva a ciascuna ancora: con due certificati della
+  stessa CA, uno con un `pathlen` o un vincolo di nome che rifiuta il cammino, l'ordine del file decideva (12 ordini su 24);
 - `ts -verify` senza la riga `Verification:` (configurazione illeggibile), uscita 126/127 (libreria che manca) e LibreSSL che
   avvisa prima del suo file di configurazione sono `NotRun`: nelle copie erano un rifiuto della marca.
 

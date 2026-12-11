@@ -62,12 +62,13 @@ it after reading), floats as Python floats.
 3. **The order of the anchors does not hide a chain.** openssl builds a chain on one certificate of the issuer's name, and
    which one is not the order given on every system. When a check is refused, `anchors_above` gives the file of ONE path of
    anchors, from the certificate to a root of the file (the shortest), so that no two certificates of one CA are left to choose
-   from; the work runs its WHOLE check again on it. It gives no verdict, and nothing the caller did not supply is trusted.
+   from, and a limit of one (pathlen, name constraints) does not hide the other; the work runs its WHOLE check again on
+   it. It gives no verdict, and nothing the caller did not supply is trusted.
    The certificates inside a token stay in its order: two of one name there can still decide.
 4. **A subset never drops a refusal.** `anchors_above` gives None, and the first answer stands, when the file has fewer than
    two certificates, when it holds any PEM block but `CERTIFICATE` / `X509 CERTIFICATE` (a `TRUSTED CERTIFICATE` can carry
    `openssl x509 -addreject`), when a `-----BEGIN` does not start its line, when openssl cannot load the file, and when no
-   path reaches a root or the path is the whole file.
+   path reaches a root (256 paths are tried, at most) or the path is the whole file.
 
 ## Copy and check
 
