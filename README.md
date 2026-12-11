@@ -46,22 +46,28 @@ it after reading), floats as Python floats.
 ## A check by openssl (rule of version 0.3.0)
 
 1. **An answer, or no check.** openssl that is absent, does not start, gives no answer in time, ends by a crash (a signal; on
-   Windows an NTSTATUS error, 0xC0000000 or more) or does not know an option of the command made no check: `NotRun`, whose
+   Windows an NTSTATUS error, 0xC0000000 or more) or does not know an option of `verify` or `ts` made no check: `NotRun`, whose
    `reason` is one of `NOT_RUN`. It says nothing of the input, and the work reports "not checked here", never "not valid".
-   An option is unknown when the FIRST words on stderr say so (OpenSSL 1.1.1, 3.x and LibreSSL each in its own words):
-   later lines can repeat text of the token. The error names the command, never its arguments or what openssl wrote.
+   `ts -verify` has answered only when it wrote its verdict (`Verification: OK` or `Verification: FAILED`): with a
+   configuration file it cannot read, openssl exits 1 as for a refusal (measured with 1.1.1w, 3.0.22 and 3.5.10). `verify` has
+   accepted only when it wrote `: OK`: LibreSSL 4.4.1, with `OPENSSL_CONF` on the configuration of OpenSSL 3, does nothing and
+   exits 0. Its exit 1 is a file of anchors it could not load, and 2 a refusal. An option is unknown when the FIRST words
+   on stderr say so (OpenSSL 1.1.1 and 3.x each in its own words, LibreSSL 4.4.1 with its usage alone), after the warning of
+   LibreSSL on its configuration file or of ld.so: later lines can repeat text of the token. The error names the command, never its arguments
+   or what openssl wrote.
 2. **No link signed with MD5 or SHA-1.** `CHAIN` is `-auth_level 1 -propquery ""`, for `openssl verify` and `openssl ts -verify`:
-   OpenSSL 1.1.1 accepts SHA-1 at level 1 (measured with 1.1.1w), does not know the second option, and is so `NotRun`. The signature of an anchor on itself is not read. A system policy that allows SHA-1 (Red Hat's
-   crypto-policies) prevails for SHA-1, not for MD5. A work that accepts SHA-1 and says so leaves these options out, and does not
-   use `anchors_above`.
-3. **The order of the anchors decides nothing.** openssl builds a chain on one certificate of the issuer's name, and which
-   one is not the order given on every system. When a check is refused, `anchors_above` gives the file of the anchors that
-   signed the certificate, or one another; the work runs its WHOLE check again on it. It gives no verdict, and nothing the
-   caller did not supply is trusted.
+   OpenSSL 1.1.1 accepts SHA-1 at level 1 (measured with 1.1.1w), does not know the second option, and is so `NotRun`. The
+   signature of an anchor on itself is not read. A system policy that allows SHA-1 (Red Hat's crypto-policies) prevails for
+   SHA-1, not for MD5. A work that accepts SHA-1 and says so leaves these options out, and does not use `anchors_above`.
+3. **The order of the anchors does not hide a chain.** openssl builds a chain on one certificate of the issuer's name, and
+   which one is not the order given on every system. When a check is refused, `anchors_above` gives the file of ONE path of
+   anchors, from the certificate to a root of the file (the shortest), so that no two certificates of one CA are left to choose
+   from; the work runs its WHOLE check again on it. It gives no verdict, and nothing the caller did not supply is trusted.
+   The certificates inside a token stay in its order: two of one name there can still decide.
 4. **A subset never drops a refusal.** `anchors_above` gives None, and the first answer stands, when the file has fewer than
    two certificates, when it holds any PEM block but `CERTIFICATE` / `X509 CERTIFICATE` (a `TRUSTED CERTIFICATE` can carry
-   `openssl x509 -addreject`), when a `-----BEGIN` does not start its line, when openssl cannot load the file, and when the
-   anchors found are all or none.
+   `openssl x509 -addreject`), when a `-----BEGIN` does not start its line, when openssl cannot load the file, and when no
+   path reaches a root or the path is the whole file.
 
 ## Copy and check
 

@@ -41,7 +41,7 @@ class Answers(unittest.TestCase):
         with mock.patch.object(O, "run_program", side_effect=error, return_value=done), \
                 mock.patch.object(O.os, "name", "nt" if windows else "posix"):
             try:
-                O.run_openssl(["ts", "-passin", "pass:CANARY"], env={}, timeout=5)
+                O.run_openssl(["ts", "-verify", "-passin", "pass:CANARY"], env={}, timeout=5)
             except O.NotRun as e:
                 self.assertIn(e.reason, O.NOT_RUN)
                 self.assertNotIn("CANARY", "%s %r %r" % (e, e, e.__cause__))
@@ -54,19 +54,59 @@ class Answers(unittest.TestCase):
                            ("absent", {"error": FileNotFoundError("CANARY")}), ("timeout", {"error": late}),
                            ("not_started", {"error": OSError(11, "CANARY")}), ("not_started", {"error": OSError("CANARY")}),
                            ("crashed", {"returncode": -11}), ("crashed", {"returncode": 0xC0000005, "windows": True}),
-                           (None, {"returncode": 0xC0000005}), (None, {"returncode": 1}),
-                           (None, {"returncode": 127, "windows": True}),
-                           (None, {})):
+                           ("not_started", {"returncode": 127}), ("not_started", {"returncode": 126}),
+                           ("no_answer", {"returncode": 0xC0000005}), ("no_answer", {"returncode": 1}), ("no_answer", {}),
+                           (None, {"returncode": 1, "stderr": b"Using configuration from x\nVerification: FAILED\n"}),
+                           (None, {"returncode": 1, "stderr": b"Verification: FAILED\r\n", "windows": True}),
+                           ("no_answer", {"returncode": 127, "windows": True})):
             self.assertEqual(self.reason(**case), want, case)
 
     def test_unknown_option_in_the_words_of_each(self):
         for said in (b"verify: Unknown option: -x\n", b"unknown option '-x'\n", b"ts: Unrecognized flag propquery\n",
-                     b"Unknown option: -x", b"ts: Option unknown option -x\n"):
+                     b"Unknown option: -x", b"ts: Option unknown option -x\n",
+                     b"usage: verify [-CAfile file]\n",                                     # LibreSSL 4.4.1
+                     b"WARNING: can't open config file: /etc/ssl/libressl.cnf\nusage:\nts -query [-md4]\n",
+                     b"ERROR: ld.so: object 'x' from LD_PRELOAD ignored.\nverify: Unknown option: -x\n"):
             self.assertEqual(self.reason(1, said), "unknown_option", said)
-            self.assertIsNone(self.reason(0, said), said)                             # it answered
+            self.assertIsNone(self.reason(0, said + b"\nVerification: OK\n"), said)      # it answered
         for said in (b"Verification: FAILED\nunknown option -x\n", b" unknown option", b"the unknown option",
                      b"unknown optional"):
-            self.assertIsNone(self.reason(1, said), said)                             # a token's own text is no usage error
+            self.assertNotEqual(self.reason(1, said), "unknown_option", said)         # a token's own text is no usage error
+        self.assertIsNone(self.reason(1, b"Verification: FAILED\nunknown option -x\n"))
+
+    def test_a_configuration_openssl_cannot_read(self):
+        """openssl exits 1 before it looks at the token: no verdict, so no check"""
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "bad.cnf")
+            with open(p, "w", encoding="utf-8") as f:
+                f.write("x = 1\n[ broken\n")
+            with self.assertRaises(O.NotRun):
+                O.run_openssl(["ts", "-verify", *O.CHAIN, "-digest", DIGEST, "-in", p, "-CAfile", p],
+                              env=dict(ENV, OPENSSL_CONF=p), timeout=60)
+
+    def test_exit_0_is_not_an_ok(self):
+        """LibreSSL 4.4.1 with OPENSSL_CONF on the configuration of OpenSSL 3 does nothing and exits 0, for every command"""
+        def ran(args, out=b"", err=b""):
+            with mock.patch.object(O, "run_program", return_value=subprocess.CompletedProcess([], 0, out, err)):
+                try:
+                    return O.run_openssl(args, env={}, timeout=5).returncode
+                except O.NotRun as e:
+                    return e.reason
+        for args in (["verify", "x"], ["ts", "-verify"], ["cms", "-verify"]):
+            self.assertEqual(ran(args, err=b"Error configuring OpenSSL\n1:error:x\n"), "not_started", args)
+        self.assertEqual(ran(["verify", "x"]), "no_answer")
+        self.assertEqual(ran(["verify", "x"], b"x: OK\r\n"), 0)
+        self.assertEqual(ran(["version"]), 0)
+
+    def test_one_str_is_no_list(self):
+        with self.assertRaises(TypeError):
+            O.run_openssl("version", env={}, timeout=5)
+
+    def test_a_batch_file_on_windows(self):
+        with mock.patch.object(O.os, "name", "nt"), mock.patch.object(O, "which_absolute", lambda n: "C:\\x\\openssl.BAT"):
+            with self.assertRaises(O.NotRun) as c:
+                O.run_openssl(["version"], env={}, timeout=5)
+        self.assertEqual(c.exception.reason, "not_started")
 
     def test_the_options_of_a_chain_check(self):
         """-auth_level 1 alone is not enough: OpenSSL 1.1.1 knows it and accepts SHA-1 there; it must be NotRun"""
@@ -180,6 +220,29 @@ class Chains(unittest.TestCase):
         self.assertEqual({self.check("tsa", order)[1] for order in itertools.permutations(["twin", "subtwin"])}, {False})
         self.cert("other", "x", "ca")
         self.assertFalse(self.check("tsa", ["other", "twin"], self.pem("sub"))[1])
+
+    def test_two_certificates_of_one_ca(self):
+        """one key and one name, two certificates: one leads to a root of the file, the other ends nowhere or is signed
+        with SHA-1; and an anchor above which the token holds a certificate too"""
+        self.cert("root", "r", "ca")
+        self.cert("gone", "g", "ca")
+        self.cert("sub", "s", "ca", "root")
+        self.cert("mid", "m", "ca", "root")
+        for twin, by, md in (("dead", "gone", "sha256"), ("weak", "root", "sha1"), ("long", "mid", "sha256")):
+            self.do("x509", "-req", "-in", self.p("sub.csr"), "-CA", self.p(by + ".crt"), "-CAkey", self.p(by + ".key"),
+                    "-set_serial", "8", "-" + md, "-days", "2", "-extfile", self.p("ext.cnf"), "-extensions", "ca", "-out",
+                    self.p(twin + ".crt"))
+        self.cert("low", "l", "ca", "sub")
+        self.cert("tsa", "t", "tsa", "sub")
+        self.cert("tsa2", "t", "tsa", "low")
+        for leaf, cas, up in (("tsa", ["sub", "dead", "root"], b""), ("tsa", ["sub", "weak", "root"], b""),
+                              ("tsa2", ["root", "low", "weak", "sub"], self.pem("sub"))):
+            answers = [self.check(leaf, order, up) for order in itertools.permutations(cas)]
+            self.assertEqual({a[1] for a in answers}, {True}, cas)
+            self.assertIn(False, {a[0] for a in answers}, cas)    # the control
+        ca = self.put("cas.pem", b"".join(self.pem(c) for c in ("sub", "long", "mid", "root")))
+        with open(O.anchors_above(self.p("tsa.crt"), ca, [], self.d, run), "rb") as f:
+            self.assertEqual(f.read().split(), (self.pem("sub") + self.pem("root")).split())    # the shortest path
 
     def test_a_refusal_is_never_dropped(self):
         for n in ("root", "twin"):

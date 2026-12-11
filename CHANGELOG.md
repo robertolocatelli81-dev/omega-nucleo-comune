@@ -2,7 +2,7 @@
 
 ## 0.3.0 — not released
 
-- `nucleo/openssl.py`: `run_openssl`, `NotRun` (`reason`, one of the 5 of `NOT_RUN`), `crashed`, `CHAIN`,
+- `nucleo/openssl.py`: `run_openssl`, `NotRun` (`reason`, one of the 6 of `NOT_RUN`), `crashed`, `CHAIN`,
   `anchors_above`. Rule "A check by openssl" in README.md. It was written in ap2-evidence-pack 1.11.3, omega-evidence 0.15.1
   and agent-payment-chain 0.21.12, in preparation on 2026-12-11, each with its copy; the copies differed: with an openssl
   killed by a signal the first said the check was not run, the last that the token was refused (`exit -11`, measured on

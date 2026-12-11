@@ -184,7 +184,11 @@ Fonti: ap2 ec5e608, omega-evidence dac3d5b, agent-payment-chain 498b715 (stesso 
 - l'avvio passa da `run_program`: ambiente dato dal chiamante, mai la cartella corrente, mai gli argomenti nell'errore;
 - crash, tempo scaduto, opzione ignota e programma assente sono tutti `NotRun`; apc non aveva il crash, omega-evidence nemmeno;
 - l'opzione ignota conta solo con uscita diversa da 0: con uscita 0 openssl ha risposto;
-- un blocco PEM di qualunque altro tipo, non solo `TRUSTED`, fa fermare `anchors_above` (regola di cryptovalid e cra).
+- un blocco PEM di qualunque altro tipo, non solo `TRUSTED`, fa fermare `anchors_above` (regola di cryptovalid e cra);
+- `anchors_above` dà UN cammino fino a una radice, non tutte le ancore che firmano: con due certificati della stessa CA (uno
+  senza radice nel file, o firmato SHA-1) la copia di apc dava un esito diverso secondo l'ordine del file (misurato; le altre due hanno lo stesso ciclo);
+- `ts -verify` senza la riga `Verification:` (configurazione illeggibile), uscita 126/127 (libreria che manca) e LibreSSL che
+  avvisa prima del suo file di configurazione sono `NotRun`: nelle copie erano un rifiuto della marca.
 
 Resta fuori: la scelta dei pin uno alla volta di cra e cryptovalid, che usano `-partial_chain` e non hanno bisogno della radice.
 `nucleo/mldsa.py`: la prova di ap2 `pqcrypto/sigsuite.py`, con il nome della classe come parametro chiuso.
