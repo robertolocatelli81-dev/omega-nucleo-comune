@@ -94,6 +94,10 @@ sent to `api.github.com` only. Output: one line per source, `SAME`, `MOVED <pinn
 <reason>`. Exit 0 every source is where it was pinned; 1 at least one moved; 2 none moved and at least one could not be
 read; 3 the file is refused.
 
+A work runs it every week with `.github/workflows/sources-drift.yml`: it checks out this repository at a pinned commit
+and runs `python3 .nucleo/fonti.py check SOURCES.json`; that commit is itself one of the sources (`github-commit` of
+`fonti.py` on `main`), so a newer `fonti.py` shows up as a moved source too. This repository runs its own `fonti.py`.
+
 ## Copy and check
 
 ```

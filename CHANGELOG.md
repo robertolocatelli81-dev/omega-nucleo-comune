@@ -6,7 +6,8 @@
   pinned (a release, a commit of a path, an IETF draft's revision and state, a PyPI version, the SHA-256 of a file)
   stand today; exit 1 when one moved. Closed: a file outside the format is refused before any request. It changes
   nothing. Each work runs it every week. A tool beside `nucleo_sync.py`, not a module copied into the works.
-- Self-updating: `.github/dependabot.yml` (Actions, the ruff pin) and the CI also runs every week.
+- Self-updating: `.github/dependabot.yml` (Actions, the ruff pin), the CI also runs every week, and the sources in
+  `SOURCES.json` are checked every Monday (`.github/workflows/sources-drift.yml`).
 - `nucleo/openssl.py`: `run_openssl`, `NotRun` (`reason`, one of the 6 of `NOT_RUN`), `crashed`, `CHAIN`,
   `anchors_above`. Rule "A check by openssl" in README.md. It was written in ap2-evidence-pack 1.11.3, omega-evidence 0.15.1
   and agent-payment-chain 0.21.12, in preparation on 2026-12-11, each with its copy; the copies differed: with an openssl
