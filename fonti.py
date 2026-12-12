@@ -4,11 +4,13 @@
 """Where the pinned sources of a work stand today (README.md, "Sources that move", format omega-sources/1).
   fonti.py check SOURCES.json
 Exit 0 every source is where it was pinned; 1 at least one moved; 2 none moved and at least one could not be read;
-3 the file is refused (before any request). It reads, it never writes."""
+3 the file is refused (before any request) or the command line is not this one. It reads, it never writes."""
 import hashlib
+import http.client
 import json
 import os
 import re
+import stat
 import sys
 import urllib.error
 import urllib.parse
@@ -88,7 +90,10 @@ class _HttpsOnly(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         if urllib.parse.urlsplit(newurl).scheme != "https":
             raise Unreachable(f"redirect to a URL that is not https: {newurl[:80]}")
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and urllib.parse.urlsplit(newurl).hostname != "api.github.com":
+            new.remove_header("Authorization")   # urllib carries every header to the new host
+        return new
 
 
 def fetch(url: str, *, digest: bool = False):
@@ -114,7 +119,7 @@ def fetch(url: str, *, digest: bool = False):
                 h.update(chunk) if digest else body.extend(chunk)
     except Unreachable:
         raise
-    except (urllib.error.URLError, OSError, ValueError) as e:
+    except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as e:   # a broken answer is unreachable
         raise Unreachable(f"{type(e).__name__}: {str(e)[:120]}") from None
     if digest:
         return h.hexdigest()
@@ -185,6 +190,8 @@ def main(argv=None) -> int:
         print("usage: fonti.py check SOURCES.json", file=sys.stderr)
         return 3
     try:
+        if not stat.S_ISREG(os.stat(argv[1]).st_mode):   # a FIFO would block the open below
+            raise Refused("not a regular file")
         with open(argv[1], "rb") as f:
             raw = f.read((1 << 20) + 1)
         if len(raw) > 1 << 20:

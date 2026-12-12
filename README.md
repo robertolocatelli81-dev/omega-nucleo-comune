@@ -89,10 +89,12 @@ takes from the source. Anything else is refused before any request (exit 3), wit
 | `pypi` | a project name | a version (`[A-Za-z0-9.+!_-]`) | `info.version` of `pypi.org/pypi/<ref>/json` |
 | `url-sha256` | an `https://` URL | a 64-hex SHA-256 | the SHA-256 of the body (at most 64 MiB) |
 
-Requests go over HTTPS only (a redirect to another scheme is a failure), 30 seconds each; `GITHUB_TOKEN`, when set, is
-sent to `api.github.com` only. Output: one line per source, `SAME`, `MOVED <pinned> -> <today>` or `UNREACHABLE
-<reason>`. Exit 0 every source is where it was pinned; 1 at least one moved; 2 none moved and at least one could not be
-read; 3 the file is refused.
+Requests go over HTTPS only (a redirect to another scheme is a failure), with a timeout of 30 seconds on the connection
+and on each read; `GITHUB_TOKEN`, when set, is sent to `api.github.com` only, and dropped at a redirect to another host.
+An answer that is not HTTP, too large or of another form makes the source unreachable. Output: one line per source,
+`SAME <id> <pinned>`, `MOVED <id> <pinned> -> <today> (<why>)` or `UNREACHABLE <id> <reason>`. Exit 0 every source is
+where it was pinned; 1 at least one moved; 2 none moved and at least one could not be read; 3 the file is refused (not a
+regular file, larger than 1 MiB, not UTF-8 or outside the format) or the command is not `fonti.py check FILE`.
 
 A work runs it every week with `.github/workflows/sources-drift.yml`: it checks out this repository at a pinned commit
 and runs `python3 .nucleo/fonti.py check SOURCES.json`; that commit is itself one of the sources (`github-commit` of

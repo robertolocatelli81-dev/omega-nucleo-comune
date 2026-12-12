@@ -3,6 +3,7 @@
 """fonti.py (README "Sources that move", omega-sources/1): the closed format, the value of each kind, the exit codes.
 No test goes on the network: the requests are answered by a table."""
 import copy
+import http.client
 import json
 import os
 import random
@@ -193,6 +194,89 @@ class TestCommandLine(unittest.TestCase):
         h = F._HttpsOnly()
         with self.assertRaises(F.Unreachable):
             h.redirect_request(None, None, 302, "Found", {}, "http://example.org/")
+
+
+class TestFetch(unittest.TestCase):
+    """fetch() with the network replaced: where the token goes, a broken or too large answer (NEMESIS 2026-12-12)."""
+
+    def opener(self, answer):
+        sent = []
+
+        class Opener:
+            def open(self, req, timeout=None):
+                sent.append(req)
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer
+        real = F.urllib.request.build_opener
+        F.urllib.request.build_opener = lambda *a: Opener()
+        self.addCleanup(setattr, F.urllib.request, "build_opener", real)
+        return sent
+
+    class Body:
+        def __init__(self, chunks):
+            self.chunks = list(chunks)
+
+        def read(self, n):
+            return self.chunks.pop(0) if self.chunks else b""
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def test_the_token_goes_to_api_github_com_only(self):
+        os.environ["GITHUB_TOKEN"] = "t0k"  # noqa: S105 - a test value
+        self.addCleanup(os.environ.pop, "GITHUB_TOKEN", None)
+        for url, has in (("https://api.github.com/x", True), ("https://pypi.org/pypi/x/json", False),
+                         ("https://api.github.com.example.org/x", False)):
+            sent = self.opener(self.Body([b"{}"]))
+            F.fetch(url)
+            self.assertEqual(sent[0].get_header("Authorization"), "Bearer t0k" if has else None, url)
+
+    def test_a_redirect_away_from_api_github_com_drops_the_token(self):
+        req = F.urllib.request.Request("https://api.github.com/x", headers={"Authorization": "Bearer t0k"})
+        for new, has in (("https://api.github.com/repositories/1/x", True), ("https://codeload.github.com/x", False),
+                         ("https://evil.example/x", False)):
+            r = F._HttpsOnly().redirect_request(req, None, 302, "Found", {}, new)
+            self.assertEqual(r.get_header("Authorization"), "Bearer t0k" if has else None, new)
+
+    def test_a_broken_answer_is_unreachable(self):
+        for e in (http.client.IncompleteRead(b"x"), http.client.BadStatusLine("HTTX"), http.client.LineTooLong("x")):
+            self.opener(e)
+            with self.assertRaises(F.Unreachable):
+                F.fetch("https://api.github.com/x")
+
+    def test_too_large_answers_are_unreachable(self):
+        self.opener(self.Body([b" " * ((16 << 20) - 2), b"{}"]))
+        self.assertEqual(F.fetch("https://api.github.com/x"), {})          # 16 MiB of JSON is read
+        self.opener(self.Body([b" " * (16 << 20), b"{}"]))
+        with self.assertRaises(F.Unreachable):
+            F.fetch("https://api.github.com/x")
+        self.opener(self.Body([b"a" * (64 << 20)]))
+        big = __import__("hashlib").sha256(b"a" * (64 << 20)).hexdigest()
+        self.assertEqual(F.fetch("https://x.example/f", digest=True), big)
+        self.opener(self.Body([b"a" * (64 << 20), b"a"]))
+        with self.assertRaises(F.Unreachable):
+            F.fetch("https://x.example/f", digest=True)
+
+    def test_c1_controls_and_line_separators_are_refused(self):
+        for ch in ("\x7f", "\x85", "\x9f", "\u2028", "\u2029"):
+            doc = copy.deepcopy(GOOD)
+            doc["sources"][0]["why"] = "a" + ch + "b"
+            with self.assertRaises(F.Refused, msg=repr(ch)):
+                F.load(json.dumps(doc))
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "no FIFO on this system")
+    def test_a_fifo_is_refused_without_blocking(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, d, True)
+        p = os.path.join(d, "f")
+        os.mkfifo(p)
+        r = subprocess.run([sys.executable, os.path.join(os.path.dirname(F.__file__), "fonti.py"), "check", p],
+                           capture_output=True, text=True, timeout=20)
+        self.assertEqual((r.returncode, "not a regular file" in r.stderr), (3, True), r.stderr)
 
 
 if __name__ == "__main__":
