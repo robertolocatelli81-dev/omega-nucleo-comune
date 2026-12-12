@@ -95,7 +95,7 @@ checks its sha256); its vectors are not kept here (DIFFERENZE.md, section «Vett
 
 Where each function comes from and what changed: DIFFERENZE.md.
 
-## 0.3.0 (not released)
+## 0.3.0 (dated 2026-12-11, the day of its last changes; released when the tag `v0.3.0` has its GitHub release)
 
 - `nucleo/openssl.py` and `nucleo/mldsa.py`: the rule "A check by openssl" and the test that ML-DSA is there, written once
   where each work had its own copy. Details: CHANGELOG.md.

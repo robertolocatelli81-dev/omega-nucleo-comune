@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 — not released
+## 0.3.0 — 2026-12-11
 
 - `nucleo/openssl.py`: `run_openssl`, `NotRun` (`reason`, one of the 6 of `NOT_RUN`), `crashed`, `CHAIN`,
   `anchors_above`. Rule "A check by openssl" in README.md. It was written in ap2-evidence-pack 1.11.3, omega-evidence 0.15.1
