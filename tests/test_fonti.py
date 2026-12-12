@@ -87,6 +87,8 @@ class TestCheck(unittest.TestCase):
         key = "https://api.github.com/repos/usnistgov/ACVP-Server/commits?sha=master&per_page=1&path=gen-val%2Fjson-files"
         for bad in ([], [{}], {"sha": "x"}, [{"sha": None}]):
             self.assertEqual(run(GOOD, {**ANSWERS, key: bad})[0], 2, bad)
+        rc, lines = run(GOOD, {**ANSWERS, key: []})       # the path is not on that branch (yet)
+        self.assertEqual(lines[1], "UNREACHABLE acvp no commit on master touches gen-val/json-files")
 
     def test_commit_without_path_and_quoting(self):
         doc = {"format": "omega-sources/1", "sources": [

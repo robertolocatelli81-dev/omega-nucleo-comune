@@ -1,0 +1,12 @@
+{
+  "format": "omega-sources/1",
+  "sources": [
+    {
+      "id": "gitleaks",
+      "kind": "github-release",
+      "ref": "gitleaks/gitleaks",
+      "pinned": "v8.30.1",
+      "why": "secret scan of every push (.github/workflows, release binary and checksum pinned)"
+    }
+  ]
+}

@@ -147,7 +147,10 @@ def today(s: dict, get=fetch) -> str:
         repo, _, rest = ref.partition("@")
         branch, _, path = rest.partition(":")
         url = f"https://api.github.com/repos/{repo}/commits?sha={q(branch, safe='')}&per_page=1"
-        return _field(get(url + (f"&path={q(path, safe='')}" if path else "")), 0, "sha")
+        answer = get(url + (f"&path={q(path, safe='')}" if path else ""))
+        if answer == []:
+            raise Unreachable(f"no commit on {branch}" + (f" touches {path}" if path else ""))
+        return _field(answer, 0, "sha")
     if k == "ietf-draft":
         d = get(f"https://datatracker.ietf.org/doc/{ref}/doc.json")
         return f"{_field(d, 'rev')} {_field(d, 'state')}"
