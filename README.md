@@ -70,6 +70,30 @@ it after reading), floats as Python floats.
    `openssl x509 -addreject`), when a `-----BEGIN` does not start its line, when openssl cannot load the file, and when no
    path reaches a root (256 paths are tried, at most) or the path is the whole file.
 
+## Sources that move (rule of version 0.3.0)
+
+`fonti.py check SOURCES.json` asks, once, where each source a work has pinned stands today, and says which have moved.
+It changes nothing: a pin is updated by hand, with its tests, after review. A work runs it every week in its CI
+(`sources-drift`), so that a new release, commit, draft revision or file is seen without anyone looking.
+
+The file is JSON (read as strict JSON, above), an object with exactly the members `format` (`"omega-sources/1"`) and
+`sources`, a list of 1 to 200 objects with exactly the members `id`, `kind`, `ref`, `pinned` and `why`, each a string of
+1 to 300 characters without control characters and without spaces at its ends. `id` is unique, `[a-z0-9][a-z0-9._-]{0,63}`. `why` says what the work
+takes from the source. Anything else is refused before any request (exit 3), with the reason.
+
+| `kind` | `ref` | `pinned` | value read today |
+|---|---|---|---|
+| `github-release` | `owner/repo` | a tag (no spaces) | `tag_name` of the latest release (`api.github.com/repos/<ref>/releases/latest`) |
+| `github-commit` | `owner/repo@branch` or `owner/repo@branch:path` | a 40-hex commit | the newest commit of the branch that touches `path` (or any) |
+| `ietf-draft` | `draft-…` | `"<rev> <state>"`, as `"07 Active"` | `rev` and `state` of `datatracker.ietf.org/doc/<ref>/doc.json` |
+| `pypi` | a project name | a version (`[A-Za-z0-9.+!_-]`) | `info.version` of `pypi.org/pypi/<ref>/json` |
+| `url-sha256` | an `https://` URL | a 64-hex SHA-256 | the SHA-256 of the body (at most 64 MiB) |
+
+Requests go over HTTPS only (a redirect to another scheme is a failure), 30 seconds each; `GITHUB_TOKEN`, when set, is
+sent to `api.github.com` only. Output: one line per source, `SAME`, `MOVED <pinned> -> <today>` or `UNREACHABLE
+<reason>`. Exit 0 every source is where it was pinned; 1 at least one moved; 2 none moved and at least one could not be
+read; 3 the file is refused.
+
 ## Copy and check
 
 ```
@@ -95,10 +119,10 @@ checks its sha256); its vectors are not kept here (DIFFERENZE.md, section «Vett
 
 Where each function comes from and what changed: DIFFERENZE.md.
 
-## 0.3.0 (dated 2026-12-11, the day of its last changes; released when the tag `v0.3.0` has its GitHub release)
+## 0.3.0 (dated 2026-12-12, the day of its last changes; released when the tag `v0.3.0` has its GitHub release)
 
 - `nucleo/openssl.py` and `nucleo/mldsa.py`: the rule "A check by openssl" and the test that ML-DSA is there, written once
-  where each work had its own copy. Details: CHANGELOG.md.
+  where each work had its own copy; `fonti.py`, the weekly check of the sources a work has pinned. Details: CHANGELOG.md.
 
 ## 0.2.0 (7 December 2026)
 
