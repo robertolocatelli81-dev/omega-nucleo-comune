@@ -431,8 +431,9 @@ class Programs(unittest.TestCase):
                    {"rounds": 10_000_001}, {"wrapper_b": "w"}, {"argv_b": "python3"}, {"argv_b": []},
                    {"wrapper_a": None}, {"env": None}, {"env": [("PATH", "x")]},
                    {"env": dict(env, N=1)}, {"argv_b": a + [5]}, {"argv_b": (v for v in a)},
-                   {"argv_b": a + [secret + "\ud800"]},
-                   {"env": dict(env, X=secret + "\ud800")}, {"wrapper_b": ["env", 5]}):
+                   *(() if os.name == "nt" else   # Windows encodes every str (UTF-16) and the program runs, as run_program
+                     ({"argv_b": a + [secret + "\ud800"]}, {"env": dict(env, X=secret + "\ud800")})),
+                   {"wrapper_b": ["env", 5]}):
             args = dict({"argv_a": a, "argv_b": a, "env": env, "rounds": 8}, **kw)
             with self.assertRaises(IsolationRefused) as c:
                 run_isolation_test(args.pop("argv_a"), args.pop("argv_b"), **args)
