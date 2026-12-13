@@ -306,8 +306,9 @@ class PrivateFiles(Base):
 class TheCoreSaysNothingElse(unittest.TestCase):
     """The census, fixed: the only variables of the caller's environment the core reads are PATH, PATHEXT and
     SystemRoot (the location of programs, never handed to a child); nothing in it prints or logs; the only files
-    it opens by name are those of `anchors_above`, which hold certificates; a child is started only by run_program
-    and by the access-list setter (whoami, fixed arguments)."""
+    it opens by name are those of `anchors_above`, which hold certificates; a child is started only by run_program,
+    by the access-list setter (whoami, fixed arguments) and by the two parties of `run_isolation_test` (0.3.0: the
+    caller's argv and env, stderr to DEVNULL, every refusal names "A" or "B" alone)."""
 
     def source(self):
         folder = os.path.join(_common.ROOT, "nucleo")
@@ -316,8 +317,8 @@ class TheCoreSaysNothingElse(unittest.TestCase):
 
     def test_census(self):
         src = self.source()
-        self.assertEqual(sorted(src), ["__init__.py", "canonical.py", "files.py", "jsonio.py", "mldsa.py", "openssl.py",
-                                       "programs.py"])
+        self.assertEqual(sorted(src), ["__init__.py", "canonical.py", "files.py", "isolation.py", "jsonio.py", "mldsa.py",
+                                       "openssl.py", "programs.py"])
         every = "\n".join(src.values())
         self.assertEqual(set(re.findall(r"""environ(?:\.get\(|\[)\s*["'](\w+)["']""", every)),
                          {"PATH", "PATHEXT", "SystemRoot"})
@@ -329,7 +330,11 @@ class TheCoreSaysNothingElse(unittest.TestCase):
         self.assertEqual({n: lines for n, lines in opened.items() if lines},
                          {"openssl.py": ['open(ca_file, "rb") as f:', 'open(path, "wb") as f:']})
         self.assertEqual(sorted(n for n, s in src.items() if re.search(r"subprocess\.(run|Popen|call|check_)", s)),
-                         ["files.py", "programs.py"])
+                         ["files.py", "isolation.py", "programs.py"])
+        self.assertEqual(len(re.findall(r"subprocess\.(run|Popen|call|check_)", src["isolation.py"])), 1)
+        self.assertIn("stderr=subprocess.DEVNULL, env=dict(env)", src["isolation.py"])
+        refusals = set(re.findall(r'IsolationRefused\("\w+", (\w+)\)', src["isolation.py"]))
+        self.assertEqual(refusals, {"who", "what"})   # fixed names, never a value
         self.assertEqual(len(re.findall(r"subprocess\.run\(", src["files.py"])), 1)
         self.assertIn('[os.path.join(sysdir, "whoami.exe"), "/user", "/fo", "csv", "/nh"]', src["files.py"])
 

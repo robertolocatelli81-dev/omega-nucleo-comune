@@ -13,6 +13,10 @@
   and agent-payment-chain 0.21.12, in preparation on 2026-12-11, each with its copy; the copies differed: with an openssl
   killed by a signal the first said the check was not run, the last that the token was refused (`exit -11`, measured on
   2026-12-11 on 498b715).
+- `nucleo/isolation.py`: `run_isolation_test`, `play`, `chsh_statistic`, `IsolationResult`, `IsolationRefused`
+  (`reason`, one of the 6 of `REASONS`). Rule "Isolation by CHSH" in README.md. Tests: tests/test_isolation.py (the 16
+  local strategies at S <= 2, a channel with flat marginals at S = 4, a channel used in half the rounds, false positives
+  of adaptive parties with memory under alpha, a file channel between real processes, every refusal).
 - `nucleo/mldsa.py`: `mldsa_private_class`. The module `mldsa` of `cryptography` is not the algorithm: the Linux wheel of
   47.0.0 has the first alone.
 - A module may import another of the folder by a relative name (`openssl.py` uses `programs.run_program`).

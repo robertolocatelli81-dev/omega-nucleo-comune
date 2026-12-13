@@ -13,7 +13,34 @@ Version 0.3.0. Standard library only, Python >= 3.9, Linux, macOS and Windows. L
 | `nucleo/jsonio.py` | `json_loads_strict(s, max_depth=512)`: the loader for data from outside, under the rule "Strict JSON" below; `json_loads_bounded(s, max_depth=512)`: nesting refused by a linear scan before the parser, the same bound on every Python, every encoding json.loads reads and wherever the caller stands in its stack (no other rule: duplicates, NaN, a BOM in bytes pass as in json.loads) |
 | `nucleo/openssl.py` | `run_openssl(args, env=, timeout=)`: openssl's answer, or `NotRun`; `anchors_above(...)`; `CHAIN`: the options of a chain check. Rule "A check by openssl" below |
 | `nucleo/mldsa.py` | `mldsa_private_class(level)`: the private key class of `cryptography` for ML-DSA-44, -65 or -87 when the ALGORITHM is there, else None: the module `mldsa` can be there without it (the Linux wheel of 47.0.0) |
+| `nucleo/isolation.py` | `run_isolation_test(argv_a, argv_b, env=, rounds=2000, wrapper_a=, wrapper_b=)`, `play(ask_a, ask_b)`, `chsh_statistic(records)`: do two parties pass information while they answer? Rule "Isolation by CHSH" below |
 | `nucleo/canonical.py` | `canonical_json_sorted_ascii` (the form of the current formats, NaN refused) and `canonical_json_jcs` (RFC 8785) |
+
+## Isolation by CHSH (rule of version 0.3.0)
+
+Two parties (programs, sandboxes, agents behind an API) are treated as black boxes. Each round the tester draws two fresh
+bits with `secrets`, gives x to A alone and y to B alone, and reads one bit from each. Parties that do not communicate
+during the round reach a CHSH value S of at most 2, whatever they agreed before and whatever they remember; parties
+that pass the other's bit reach up to 4. The verdict `leak` is `p_local < alpha` (1e-6 by default), where `p_local`
+is an Azuma-Hoeffding bound on the per-round score: valid without assuming independent rounds (R. D. Gill,
+arXiv quant-ph/0110137). A channel that leaves each answer alone unbiased (b = a XOR x·y) is invisible to a check of
+the marginals P(b|x), P(a|y) (reported too, as `marginal_z_*`) and seen by S. A channel used in a fraction f of the
+rounds needs about 110/f² rounds (S = 2 + 2f, p_local = exp(-f²·rounds/8)): even a channel in every round needs 111 rounds at alpha 1e-6.
+
+Where it comes from: the CHSH bound as an audit for a covert channel between parties that may share data, weights or
+seeds is in A. A. Merlet Echavarría, "The Locality Gap: Bell-Inequality Audits for Covert Coordination Between
+Ostensibly Isolated AI Agents" (SSRN 7634239, posted 2026-10-20; replication package doi:10.5281/zenodo.23425005),
+on simulated agents; a Bell test as a check of signalling between qubits is in Tabia et al., arXiv:2503.18949. This
+module runs the test on programs over pipes, with or without a sandbox in front of each.
+
+Closed: an answer is exactly the line `0` or `1` (one CR before the LF allowed); another line, a party that stops or
+one slower than `round_timeout` is `IsolationRefused` with `reason` one of `REASONS`; a record of `chsh_statistic` is
+four ints 0 or 1 (`True`, `1.0`, `"0"` refused). A program is an absolute path to a file or a bare name on an absolute
+PATH folder, never a shell, never a `.bat`/`.cmd` on Windows; the environment is the one given.
+
+Measured on Linux on 2026-12-13 (prototype of the same protocol): a channel through a file in `/tmp` gives S = 4 with
+flat marginals; the same pair with B under `bwrap --tmpfs /tmp` gives S = 2; a channel through CPU time with both
+parties on one core (`taskset -c 0`) gives S = 3.3-3.5, also with B under bwrap: bwrap does not isolate a shared core.
 
 ## Strict JSON (rule of version 0.2.0)
 
@@ -111,7 +138,7 @@ python3 nucleo_sync.py check <repo>                 # 0 identical, 1 modified/st
 `node_modules`; a folder it cannot list, or a linked folder with a manifest in it, is a refusal. The commit it prints is
 the one the manifest names: what it compares is the files. `copy` never writes through a link.
 
-The vendored folder holds the seven modules, LICENSE, NOTICE and `NUCLEO_MANIFEST.json`. The work marks it
+The vendored folder holds the eight modules, LICENSE, NOTICE and `NUCLEO_MANIFEST.json`. The work marks it
 `<pkg>/_nucleo/** -text` in `.gitattributes`, so that every system checks out the bytes the manifest names.
 
 ## Tests
@@ -128,7 +155,7 @@ Where each function comes from and what changed: DIFFERENZE.md.
 ## 0.3.0 (dated 2026-12-12, the day of its last changes; released when the tag `v0.3.0` has its GitHub release)
 
 - `nucleo/openssl.py` and `nucleo/mldsa.py`: the rule "A check by openssl" and the test that ML-DSA is there, written once
-  where each work had its own copy; `fonti.py`, the weekly check of the sources a work has pinned. Details: CHANGELOG.md.
+  where each work had its own copy; `nucleo/isolation.py`, the CHSH test of isolation; `fonti.py`, the weekly check of the sources a work has pinned. Details: CHANGELOG.md.
 
 ## 0.2.0 (7 December 2026)
 

@@ -72,6 +72,15 @@ jobs:
           fi
           openssl version
           python tests/test_openssl.py -v Chains
+      # Ubuntu 24.04 lets only programs with an AppArmor profile make a user namespace: bwrap needs the sysctl off
+      - name: The isolation test with a real sandbox, bwrap (Linux; a skip is a failure here)
+        if: runner.os == 'Linux'
+        env:
+          NUCLEO_REQUIRE_BWRAP: "1"
+        run: |
+          sudo apt-get install -y --no-install-recommends bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          python tests/test_isolation.py -v Programs.test_bwrap_cuts_the_file_channel
 
   lint:
     runs-on: ubuntu-latest
