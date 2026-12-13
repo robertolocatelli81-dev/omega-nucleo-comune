@@ -4,7 +4,7 @@ The common core of Roberto Locatelli's works. The works stay separate; the core 
 copies it into each of them (vendoring), with a manifest of sha256 digests: every work stays installable alone, with
 no new dependency, and its CI tells a copy that was changed or left behind.
 
-Version 0.3.0. Standard library only, Python >= 3.9, Linux, macOS and Windows. Licence Apache-2.0 (LICENSE, NOTICE).
+Version 0.4.0. Standard library only, Python >= 3.9, Linux, macOS and Windows. Licence Apache-2.0 (LICENSE, NOTICE).
 
 | Module | Functions |
 |---|---|
@@ -16,7 +16,7 @@ Version 0.3.0. Standard library only, Python >= 3.9, Linux, macOS and Windows. L
 | `nucleo/isolation.py` | `run_isolation_test(argv_a, argv_b, env=, rounds=2000, wrapper_a=, wrapper_b=)`, `play(ask_a, ask_b)`, `chsh_statistic(records)`: do two parties pass information while they answer? Rule "Isolation by CHSH" below |
 | `nucleo/canonical.py` | `canonical_json_sorted_ascii` (the form of the current formats, NaN refused) and `canonical_json_jcs` (RFC 8785) |
 
-## Isolation by CHSH (rule of version 0.3.0)
+## Isolation by CHSH (rule of version 0.4.0)
 
 Two parties (programs, sandboxes, agents behind an API) are treated as black boxes. Each round the tester draws two fresh
 bits with `secrets`, gives x to A alone and y to B alone, and reads one bit from each. Parties that do not communicate
@@ -172,10 +172,15 @@ checks its sha256); its vectors are not kept here (DIFFERENZE.md, section «Vett
 
 Where each function comes from and what changed: DIFFERENZE.md.
 
-## 0.3.0 (dated 2026-12-13, the day of its last changes; released when the tag `v0.3.0` has its GitHub release)
+## 0.4.0 (dated 2026-12-13, the day of its last changes; released when the tag `v0.4.0` has its GitHub release)
+
+- `nucleo/isolation.py`, the CHSH test of isolation: do two programs, or two parties, pass information while they
+  answer? Details: CHANGELOG.md.
+
+## 0.3.0 (dated 2026-12-12, the day of its last changes; released when the tag `v0.3.0` has its GitHub release)
 
 - `nucleo/openssl.py` and `nucleo/mldsa.py`: the rule "A check by openssl" and the test that ML-DSA is there, written once
-  where each work had its own copy; `nucleo/isolation.py`, the CHSH test of isolation; `fonti.py`, the weekly check of the sources a work has pinned. Details: CHANGELOG.md.
+  where each work had its own copy; `fonti.py`, the weekly check of the sources a work has pinned. Details: CHANGELOG.md.
 
 ## 0.2.0 (7 December 2026)
 

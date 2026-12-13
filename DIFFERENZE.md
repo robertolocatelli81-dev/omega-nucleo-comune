@@ -195,7 +195,7 @@ Fonti: ap2 ec5e608, omega-evidence dac3d5b, agent-payment-chain 498b715 (stesso 
 Resta fuori: la scelta dei pin uno alla volta di cra e cryptovalid, che usano `-partial_chain` e non hanno bisogno della radice.
 `nucleo/mldsa.py`: la prova di ap2 `pqcrypto/sigsuite.py`, con il nome della classe come parametro chiuso.
 
-## Isolamento con CHSH — `nucleo/isolation.py` (0.3.0, 13/12/2026)
+## Isolamento con CHSH — `nucleo/isolation.py` (0.4.0, 13/12/2026)
 
 Fonte: il prototipo dello studio entanglement del 13/12 (`script/sandbox_isolamento.py`, non in un lavoro pubblicato) e
 `core/bell_leak_test.py` di OMEGA (ea382d4e, privato). **Cambiato:** il verdetto non è più `(S-2)/σ > 5` con σ gaussiano
