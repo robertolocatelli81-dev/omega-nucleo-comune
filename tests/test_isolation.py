@@ -658,7 +658,10 @@ class Programs(unittest.TestCase):
         self.assertLess(int(out[1]), 4_000, out)   # kB; without the limit of 2 lines, more than 30 000 in these 3 seconds
 
     def test_a_party_that_closed_its_input_has_exited(self):
-        text = "import os,sys,time\nos.close(0)\nprint(0, flush=True)\ntime.sleep(60)\n"
+        # it reads the first bit, closes its input, THEN answers: the second bit meets a pipe nobody reads, always. (One
+        # that closed it and wrote "0" before any bit raced the first one: its unasked line could be read first and be
+        # bad_answer, as on macOS Intel 3.9 on 20632df)
+        text = "import os,sys,time\nsys.stdin.readline()\nos.close(0)\nprint(0, flush=True)\ntime.sleep(60)\n"
         with self.assertRaises(IsolationRefused) as c:
             run_isolation_test(self.script("h.py", HONEST), self.script("shut.py", text), env=ENV, rounds=8, round_timeout=3)
         self.assertEqual(str(c.exception), "exited: B")
