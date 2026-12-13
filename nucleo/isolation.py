@@ -5,15 +5,18 @@
 Each round the tester draws two fresh random bits, x for A and y for B, gives each party its own bit, and reads one
 answer bit from each (a, b). Parties that do not communicate during the round reach a CHSH value S of at most 2,
 whatever they agreed before (a shared seed, a shared table) and whatever they remember of past rounds; parties that
-pass the other's input reach up to 4. The verdict rests on a bound valid without assuming independent rounds
-(Azuma-Hoeffding on the per-round CHSH score, as in Gill, arXiv quant-ph/0110137): `p_local` is at most the
-probability that non-communicating parties score as high. The test also catches a channel that leaves each answer
+pass the other's input reach up to 4. The verdict rests on a bound valid without assuming independent rounds: a round
+is won when a xor b = x·y, non-communicating parties win each with probability at most 3/4 given the past, and
+`p_local` is the exact tail P(Bin(rounds, 3/4) >= wins) (Gill, arXiv quant-ph/0110137; the same test as Merlet
+Echavarría, "The Locality Gap", SSRN 7634239). The test also catches a channel that leaves each answer
 alone unbiased (b = a XOR x·y): a check of the marginals P(b|x), P(a|y), which this module also reports, sees nothing
 there.
 
 What it assumes: the tester's bits are unpredictable to the parties (`secrets`), each party sees only its own bit of
 the round, and a party answers once per round. What it does not see: a channel the parties never use to correlate
-their answers, and a channel used in a fraction f of rounds needs about 110/f**2 rounds at alpha 1e-6.
+their answers, and at alpha 1e-6 a channel used in every round is seen from
+about 49 rounds, in half the rounds from about 260, in a quarter from about 1040, in a tenth from about 6700 (measured
+at the expected number of wins).
 
 Closed: an answer is exactly the line "0" or "1" (one CR before the LF allowed); anything else, a party that stops,
 or one slower than the round's limit is `IsolationRefused` with one of `REASONS`; nothing is guessed."""
@@ -45,7 +48,7 @@ class IsolationResult(NamedTuple):
     S: float                 # CHSH value from the four correlators
     se: float                # its standard error (Gaussian, for reading only)
     z: float                 # (S - 2) / se; inf when se is 0 and S > 2
-    p_local: float           # Azuma-Hoeffding bound: the verdict rests on this
+    p_local: float           # exact binomial tail of the rounds won: the verdict rests on this
     leak: bool               # p_local < alpha
     marginal_z_a_to_b: float  # does P(b=1) move with x? a crude channel shows here too
     marginal_z_b_to_a: float  # does P(a=1) move with y?
@@ -56,6 +59,25 @@ def _bit(v, what: str) -> int:
     if type(v) is not int or v not in (0, 1):   # bool and 1.0 are refused: closed
         raise IsolationRefused("bad_record", what)
     return v
+
+
+def binomial_tail(k: int, n: int, q: float) -> float:
+    """P(Bin(n, q) >= k), exact by summing the terms from k up (each from the last); 1.0 when k <= n·q, an upper bound
+    of the tail there. A round is won when a xor b = x·y; parties that do not communicate during the round win it with
+    probability at most 3/4 given every earlier round, so their wins are stochastically below Bin(n, 3/4): the tail is
+    a valid p-value with memory and a shared seed (Gill, arXiv quant-ph/0110137)."""
+    if k <= n * q:
+        return 1.0
+    if k > n:
+        return 0.0
+    log_t = math.lgamma(n + 1) - math.lgamma(k + 1) - math.lgamma(n - k + 1) + k * math.log(q) + (n - k) * math.log1p(-q)
+    total, i, t = 0.0, k, 1.0   # terms relative to the first; they fall after the mode, which is below k
+    while i <= n and t > 1e-17 * total:
+        total += t
+        t *= (n - i) / (i + 1) * q / (1 - q)
+        i += 1
+    lp = log_t + math.log(total)
+    return math.exp(lp) if lp > -745 else 0.0
 
 
 def chsh_statistic(records: Iterable[Sequence[int]], alpha: float = 1e-6) -> IsolationResult:
@@ -82,17 +104,14 @@ def chsh_statistic(records: Iterable[Sequence[int]], alpha: float = 1e-6) -> Iso
     if min(n.values()) < 2:
         raise IsolationRefused("too_few_rounds", "each (x, y) needs 2 rounds")
     S = var = 0.0
-    score = 0.0
     for k, s in _SIGN.items():
         e = (2 * same[k] - n[k]) / n[k]
         S += s * e
         var += (1 - e * e) / (n[k] - 1)
-        score += 4 * s * (2 * same[k] - n[k])   # sum over rounds of 4·sign·(-1)^(a xor b)
     se = math.sqrt(var)
     z = (S - LOCAL_BOUND) / se if se > 0 else (math.inf if S > LOCAL_BOUND + 1e-12 else 0.0)
-    # per-round score minus 2 is in [-6, 2] with conditional mean <= 0 for local parties: range 8
-    t = score - LOCAL_BOUND * total
-    p = 1.0 if t <= 0 else math.exp(-2 * t * t / (64 * total))
+    wins = sum(same[k] for k in _SIGN if k != (1, 1)) + n[1, 1] - same[1, 1]   # a xor b == x and y
+    p = binomial_tail(wins, total, 0.75)
 
     def mz(ones, by):  # two-proportion z of P(answer=1) between the two values of the other's input
         g = [(sum(ones[k] for k in n if k[by] == v), sum(n[k] for k in n if k[by] == v)) for v in (0, 1)]

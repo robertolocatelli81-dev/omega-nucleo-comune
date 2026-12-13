@@ -12,7 +12,7 @@ import tempfile
 import unittest
 
 from _common import ROOT  # noqa: F401
-from nucleo.isolation import REASONS, IsolationRefused, chsh_statistic, play, run_isolation_test
+from nucleo.isolation import REASONS, IsolationRefused, binomial_tail, chsh_statistic, play, run_isolation_test
 
 ENV = {k: os.environ[k] for k in ("SYSTEMROOT", "SystemRoot", "PATH") if k in os.environ}
 
@@ -85,20 +85,31 @@ class Statistic(unittest.TestCase):
             fp += play(a, b, 64, alpha=0.05, rng=lambda n: rng.randrange(n)).leak
         self.assertLessEqual(fp, 15)   # 5 % of 300
 
-    def test_p_local_is_the_azuma_hoeffding_bound(self):
-        # 100 rounds of each (x, y); the channel answers right in 70 of each: per-round score sum t over 2n
+    def test_p_local_is_the_binomial_tail_of_the_wins(self):
+        # 100 rounds of each (x, y), 70 won in each: 280 wins of 400
         recs = []
         for x in (0, 1):
             for y in (0, 1):
                 recs += [(x, y, 0, x & y)] * 70 + [(x, y, 0, 1 - (x & y))] * 30
         r = chsh_statistic(recs)
         self.assertAlmostEqual(r.S, 1.6)
-        n = 400
-        score = 4 * 4 * 40 * 100 / 100   # each setting: 4·(70-30) with the sign making it count positive
-        t = score - 2 * n
-        self.assertEqual(r.p_local, 1.0 if t <= 0 else math.exp(-2 * t * t / (64 * n)))
-        recs = [(x, y, 0, x & y) for x in (0, 1) for y in (0, 1)] * 10   # S = 4, n = 40, t = 80
-        self.assertAlmostEqual(chsh_statistic(recs).p_local, math.exp(-2 * 80 * 80 / (64 * 40)))
+        self.assertEqual(r.p_local, 1.0)   # 280 <= 300, the local expectation
+        recs = [(x, y, 0, x & y) for x in (0, 1) for y in (0, 1)] * 10   # 40 of 40 won
+        self.assertAlmostEqual(chsh_statistic(recs).p_local, 0.75 ** 40, delta=1e-12 * 0.75 ** 40)
+        recs = recs + [(1, 1, 0, 0)] * 2   # 40 of 42
+        tail = sum(math.comb(42, k) * 0.75 ** k * 0.25 ** (42 - k) for k in range(40, 43))
+        self.assertAlmostEqual(chsh_statistic(recs).p_local / tail, 1.0, places=9)
+
+    def test_binomial_tail_exact(self):
+        for n in (1, 2, 7, 50, 333, 2000):
+            for k in range(0, n + 1, max(1, n // 40)):
+                exact = sum(math.comb(n, j) * 3 ** j for j in range(k, n + 1)) / 4 ** n
+                got = binomial_tail(k, n, 0.75)
+                if k <= n * 0.75:
+                    self.assertEqual(got, 1.0)
+                elif exact > 1e-290:
+                    self.assertAlmostEqual(got / exact, 1.0, places=9, msg=(k, n))
+        self.assertEqual(binomial_tail(11, 10, 0.75), 0.0)
 
     def test_closed_input(self):
         good = [(x, y, 0, 0) for x in (0, 1) for y in (0, 1)] * 2
