@@ -9,8 +9,12 @@
   bit, false positives of adaptive parties with memory under alpha, a file channel between real processes, a second
   answer in a round, the children of a party stopped with it (process group on POSIX, job object on Windows),
   the refusals of each of the 6 reasons).
-- A copy made with 0.3.0 is `stale` for `nucleo_sync.py check` of 0.4.0, as at every version.
-- CI: every curl download retries (5 times, 15 s apart).
+- `nucleo_sync.py` copies `isolation.py` too: a copy holds eight modules. A copy made with 0.3.0 is `stale` for
+  `nucleo_sync.py check` of 0.4.0, as at every version, and is named so (`stale_version:0.3.0!=0.4.0`). Up to 0.3.0 a
+  copy of a version with another list of modules was named by its manifest instead (`manifest_missing_file:mldsa.py`
+  for a copy of 0.2.0 checked by 0.3.0, measured on 2026-12-13), with the same exit status 1. `copy` renews it.
+- CI: the one curl download (gitleaks) retries (5 times, 15 s apart); on Linux two tests of isolation run behind a real
+  `bwrap`, where a skip is a failure.
 
 ## 0.3.0 — 2026-12-12
 

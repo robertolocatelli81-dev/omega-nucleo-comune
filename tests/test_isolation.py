@@ -478,10 +478,38 @@ class Programs(unittest.TestCase):
         except OSError:
             return False
         if os.path.exists("/proc/%d/stat" % pid):
-            with open("/proc/%d/stat" % pid) as fh:
-                if fh.read().rsplit(")", 1)[1].split()[0] in ("Z", "X"):   # ended, not yet reaped by init
-                    return False
+            try:
+                with open("/proc/%d/stat" % pid) as fh:
+                    state = fh.read().rsplit(")", 1)[1].split()[0]
+            except OSError:   # gone between two of these lines: read() of a reaped process is ESRCH
+                return False
+            if state in ("Z", "X"):   # ended, not yet reaped by init
+                return False
         return True
+
+    @unittest.skipUnless(os.path.exists("/proc/self/stat"), "the branch of runs() that reads /proc: where there is one")
+    def test_a_process_that_goes_while_runs_reads_it_does_not_run(self):
+        """The process is there for kill(pid, 0) and gone at read(): ESRCH (seen once in 3 suites run side by side)."""
+        class Stat:
+            def __init__(self, text):
+                self.text = text
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                if self.text is None:
+                    raise ProcessLookupError(3, "No such process")
+                return self.text
+        self.assertTrue(self.runs(os.getpid()))
+        for text, runs in ((None, False), ("7 (a b) c) Z 1 7", False), ("7 (x) X 1 7", False), ("7 (Z) S 1 7", True)):
+            with mock.patch("builtins.open", lambda *a, **k: Stat(text)):
+                self.assertEqual(self.runs(os.getpid()), runs, text)
+        with mock.patch("builtins.open", side_effect=FileNotFoundError(2, "gone before open")):
+            self.assertFalse(self.runs(os.getpid()))
 
     def assert_gone(self):
         self.assertTrue(self.runs(os.getpid()))

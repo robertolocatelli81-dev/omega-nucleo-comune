@@ -131,14 +131,16 @@ def read_manifest(path: str) -> dict:
     files = m["files"]
     if not isinstance(files, dict):
         raise Refused("manifest_bad_value:files")
+    # the list of modules changes from a version to the next: a copy of another version with another list is stale
+    other = None if m["nucleo_version"] == __version__ else "stale_version:%s!=%s" % (m["nucleo_version"], __version__)
     for name in sorted(files):
         if name not in FILES:
-            raise Refused("manifest_unknown_file:%s" % name)
+            raise Refused(other or "manifest_unknown_file:%s" % name)
         if not isinstance(files[name], str) or not _HEX64.fullmatch(files[name]):
             raise Refused("manifest_bad_value:files.%s" % name)
     for name in FILES:
         if name not in files:
-            raise Refused("manifest_missing_file:%s" % name)
+            raise Refused(other or "manifest_missing_file:%s" % name)
     return m
 
 

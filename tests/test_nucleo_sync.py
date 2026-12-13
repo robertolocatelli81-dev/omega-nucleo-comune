@@ -97,6 +97,22 @@ class CheckCopy(_Tmp):
         make_copy(self.copy)
         self.assertEqual(reason(self.copy, newer), "stale_file:files.py")
 
+    def test_a_copy_of_a_version_with_another_list_of_modules_is_stale(self):
+        """0.3.0 had no isolation.py: its copy, checked by 0.4.0, is stale, not a manifest with a file missing."""
+        for name in S.MODULES[1:]:
+            core = S.core_files()
+            del core[name]                                  # a version before this module
+            make_copy(self.copy, core=core, nucleo_version="0.0.9")
+            os.unlink(os.path.join(self.copy, name))
+            self.assertEqual(reason(self.copy), "stale_version:0.0.9!=%s" % S.__version__, name)
+            make_copy(self.copy, core=core)                 # this version without it: the manifest is wrong
+            self.assertEqual(reason(self.copy), "manifest_missing_file:%s" % name, name)
+            core = dict(S.core_files(), **{"later.py": "0" * 64})   # a version after: one module more
+            make_copy(self.copy, core=core, nucleo_version="9.9.9")
+            self.assertEqual(reason(self.copy), "stale_version:9.9.9!=%s" % S.__version__, name)
+            make_copy(self.copy, core=core)
+            self.assertEqual(reason(self.copy), "manifest_unknown_file:later.py", name)
+
 
 class ClosedManifest(_Tmp):
     def _reason_for(self, m=None, raw=None):
