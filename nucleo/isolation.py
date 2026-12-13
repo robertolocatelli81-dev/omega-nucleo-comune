@@ -196,14 +196,12 @@ class _Job:
     instants after CreateProcess) is outside it: shortcut: suspended start would close that gap, it needs CreateProcess
     by hand."""
 
-    def __init__(self, pid: int):
+    def __init__(self, handle: int):
         import ctypes
         from ctypes import wintypes
         k = ctypes.WinDLL("kernel32", use_last_error=True)
         k.CreateJobObjectW.restype = wintypes.HANDLE
         k.CreateJobObjectW.argtypes = (ctypes.c_void_p, wintypes.LPCWSTR)
-        k.OpenProcess.restype = wintypes.HANDLE
-        k.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
         k.AssignProcessToJobObject.restype = wintypes.BOOL
         k.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
         k.TerminateJobObject.restype = wintypes.BOOL
@@ -213,15 +211,11 @@ class _Job:
         self.k, self.job = k, k.CreateJobObjectW(None, None)
         if not self.job:
             raise OSError(ctypes.get_last_error(), "CreateJobObjectW failed")
-        h = k.OpenProcess(0x0200 | 0x0001, False, pid)   # PROCESS_SET_QUOTA | PROCESS_TERMINATE
-        try:
-            if not h or not k.AssignProcessToJobObject(self.job, h):
-                err = ctypes.get_last_error()
-                self.close()
-                raise OSError(err, "the party could not be put in a job object")
-        finally:
-            if h:
-                k.CloseHandle(h)
+        # the handle CreateProcess gave subprocess (all access): no OpenProcess
+        if not k.AssignProcessToJobObject(self.job, handle):
+            err = ctypes.get_last_error()
+            self.close()
+            raise OSError(err, "AssignProcessToJobObject failed: the party could not be put in a job object")
 
     def close(self):
         if self.job:
@@ -242,7 +236,7 @@ class _Party:
         self.job = None
         if os.name == "nt":   # the equivalent of the group: a job object
             try:
-                self.job = _Job(self.p.pid)
+                self.job = _Job(int(self.p._handle))   # the process handle subprocess holds
             except BaseException:
                 self.p.kill()
                 self.p.wait()
