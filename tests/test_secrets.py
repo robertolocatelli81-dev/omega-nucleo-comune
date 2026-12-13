@@ -308,7 +308,8 @@ class TheCoreSaysNothingElse(unittest.TestCase):
     SystemRoot (the location of programs, never handed to a child); nothing in it prints or logs; the only files
     it opens by name are those of `anchors_above`, which hold certificates; a child is started only by run_program,
     by the access-list setter (whoami, fixed arguments) and by the two parties of `run_isolation_test` (0.3.0, each
-    in its own process group on POSIX and in a job object on Windows, stopped whole on close; the caller's argv and env, stderr to DEVNULL, the detail of every refusal is a fixed text or "A"/"B")."""
+    in its own process group on POSIX and in a job object on Windows, stopped whole on close; the caller's argv and
+    env, stderr to DEVNULL, the detail of every refusal is a fixed text or "A"/"B")."""
 
     def source(self):
         folder = os.path.join(_common.ROOT, "nucleo")
