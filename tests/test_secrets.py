@@ -307,8 +307,8 @@ class TheCoreSaysNothingElse(unittest.TestCase):
     """The census, fixed: the only variables of the caller's environment the core reads are PATH, PATHEXT and
     SystemRoot (the location of programs, never handed to a child); nothing in it prints or logs; the only files
     it opens by name are those of `anchors_above`, which hold certificates; a child is started only by run_program,
-    by the access-list setter (whoami, fixed arguments) and by the two parties of `run_isolation_test` (0.3.0: the
-    caller's argv and env, stderr to DEVNULL, every refusal names "A" or "B" alone)."""
+    by the access-list setter (whoami, fixed arguments) and by the two parties of `run_isolation_test` (0.3.0, each
+    in its own process group on POSIX and in a job object on Windows, stopped whole on close; the caller's argv and env, stderr to DEVNULL, the detail of every refusal is a fixed text or "A"/"B")."""
 
     def source(self):
         folder = os.path.join(_common.ROOT, "nucleo")
@@ -335,6 +335,12 @@ class TheCoreSaysNothingElse(unittest.TestCase):
         self.assertIn("stderr=subprocess.DEVNULL, env=dict(env)", src["isolation.py"])
         refusals = set(re.findall(r'IsolationRefused\("\w+", (\w+)\)', src["isolation.py"]))
         self.assertEqual(refusals, {"who", "what"})   # fixed names, never a value
+        # every site, whatever its form: the detail is who, what, or one string with nothing added to it
+        sites = re.findall(r"IsolationRefused\((.*)\)(?: from None)?$", src["isolation.py"], re.M)
+        allowed = re.compile(r'"\w+", (who|what|"[^"+%]*"|"rounds is an int in \[8, %d\]" % MAX_ROUNDS|'
+                             r'"more than %d rounds" % MAX_ROUNDS)')
+        self.assertEqual([x for x in sites if not allowed.fullmatch(x)], [])
+        self.assertEqual(len(sites), src["isolation.py"].count("IsolationRefused(") - 1)   # all but the class's own line
         self.assertEqual(len(re.findall(r"subprocess\.run\(", src["files.py"])), 1)
         self.assertIn('[os.path.join(sysdir, "whoami.exe"), "/user", "/fo", "csv", "/nh"]', src["files.py"])
 

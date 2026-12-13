@@ -20,30 +20,46 @@ Version 0.3.0. Standard library only, Python >= 3.9, Linux, macOS and Windows. L
 
 Two parties (programs, sandboxes, agents behind an API) are treated as black boxes. Each round the tester draws two fresh
 bits with `secrets`, gives x to A alone and y to B alone, and reads one bit from each. Parties that do not communicate
-during the round reach a CHSH value S of at most 2, whatever they agreed before and whatever they remember; parties
-that pass the other's bit reach up to 4. A round is won when a XOR b = x·y; parties that do not communicate during
-the round win it with probability at most 3/4 given every earlier round, so `p_local` = P(Bin(rounds, 3/4) >= wins),
-summed exactly, is a valid p-value also with memory and a shared seed (R. D. Gill, arXiv quant-ph/0110137). The
+during the round have an expected CHSH value S of at most 2, whatever they agreed before and whatever they remember (a
+run can land above 2 by chance: the verdict is not S > 2); parties that pass the other's bit reach up to 4. A round is
+won when a XOR b = x·y; parties that do not communicate during the round win it with probability at most 3/4 given
+every earlier round, so `p_local` = P(Bin(rounds, 3/4) >= wins), summed term by term (within 2e-8 of the exact
+value, relative), is a valid p-value also with memory and a shared seed (R. D. Gill, arXiv quant-ph/0110137). The
 verdict `leak` is `p_local < alpha` (1e-6 by default). A channel that leaves each answer alone unbiased
-(b = a XOR x·y) is invisible to a check of the marginals P(b|x), P(a|y) (reported too, as `marginal_z_*`) and seen by
-S. At alpha 1e-6 a channel used in every round is seen from about 49 rounds, in half of them from about 260, in a
-quarter from about 1040, in a tenth from about 6700 (computed at the expected number of wins).
+(b = a XOR x·y) is invisible to a check of the marginals P(b|x), P(a|y) and seen by S. The opposite case has its own
+verdict: an answer that copies the other's bit (b = x) stays at S = 2 and moves the marginals; `signalling` is
+`p_signal < alpha`, an Azuma-Hoeffding bound on the marginals, valid with memory too (`marginal_z_*` are the Gaussian
+reading of the same two comparisons). Isolation holds when `leak` and `signalling` are both False.
+
+How many rounds, at alpha 1e-6: a channel used in every round is seen from 49 rounds on; one used in half the rounds
+is seen in about half the runs of 250 rounds, one used in a quarter of them at 1040, in a tenth at 6700 (`p_local` at
+the expected number of wins; in 400 simulated runs each, `leak` in 220, 186 and 200).
 
 Where it comes from: the CHSH bound as an audit for a covert channel between parties that may share data, weights or
-seeds is in A. A. Merlet Echavarría, "The Locality Gap: Bell-Inequality Audits for Covert Coordination Between
+seeds is in A. A. Merlet Echavarria, "The Locality Gap: Bell-Inequality Audits for Covert Coordination Between
 Ostensibly Isolated AI Agents" (SSRN 7634239, posted 2026-10-20; replication package doi:10.5281/zenodo.23425005),
-on simulated agents, with the same binomial test; the CHSH value as a sign of insider knowledge passing an
-information barrier is in Gallus, Blasiak, Pothos, Entropy 24 (2022) 364; a Bell test as a check of signalling between qubits is in Tabia et al., arXiv:2503.18949. This
+on simulated agents, with the same binomial test; Bell statistics as a way to pick up the unfair use of insider
+knowledge are in Gallus, Blasiak, Pothos, Entropy 24 (2022) 364; a Bell test as a check of signalling between qubits
+is in Tabia et al., arXiv:2503.18949. This
 module runs the test on programs over pipes, with or without a sandbox in front of each.
 
-Closed: an answer is exactly the line `0` or `1` (one CR before the LF allowed); another line, a party that stops or
-one slower than `round_timeout` is `IsolationRefused` with `reason` one of `REASONS`; a record of `chsh_statistic` is
-four ints 0 or 1 (`True`, `1.0`, `"0"` refused). A program is an absolute path to a file or a bare name on an absolute
-PATH folder, never a shell, never a `.bat`/`.cmd` on Windows; the environment is the one given.
+Closed: an answer is exactly the line `0` or `1` (one CR before the LF allowed), one per round; another line, a line
+nobody asked for (two in a round, one before the first bit, one after the last answer), a party that stops or one
+slower than `round_timeout` is `IsolationRefused` with `reason` one of `REASONS`; a record of `chsh_statistic` is a
+tuple or a list of four ints 0 or 1 (`True`, `1.0`, `"0"` refused). The bounds are for bits drawn uniformly: records
+whose four (x, y) counts no uniform draw gives (less than once in 1e9) are refused, not judged, since with a biased
+draw constant answers would be called a leak. A program is an absolute path to a file or a bare name on an absolute
+PATH folder, never a shell, never a `.bat`/`.cmd` on Windows; the environment is the one given. Arguments are checked
+before a program starts. On return and on every refusal both programs are stopped: on POSIX each runs in its own
+process group and the whole group is stopped (a sandbox's child, a helper), except a process that leaves the group; on
+Windows each runs in a job object and the whole job is stopped, except a process the program started in the instants
+before it entered the job.
 
-Measured on Linux on 2026-12-13 (prototype of the same protocol): a channel through a file in `/tmp` gives S = 4 with
-flat marginals; the same pair with B under `bwrap --tmpfs /tmp` gives S = 2; a channel through CPU time with both
-parties on one core (`taskset -c 0`) gives S = 3.3-3.5, also with B under bwrap: bwrap does not isolate a shared core.
+Measured on Linux on 2026-12-13: a channel through a file in `/tmp` gives S = 4 with flat marginals; the same pair
+with B under `bwrap --tmpfs /tmp` gives S = 2 (both in tests/test_isolation.py); a channel through CPU time with both
+parties on one core (`taskset -c 0`, the parties of the prototype) gives S from 2.4 to 3.5 from one run to the next,
+with the load of the machine, and `leak` at 1200 rounds (S = 3.0, and 3.0 with B under bwrap): bwrap does not isolate
+a shared core.
 
 ## Strict JSON (rule of version 0.2.0)
 
@@ -155,7 +171,7 @@ checks its sha256); its vectors are not kept here (DIFFERENZE.md, section «Vett
 
 Where each function comes from and what changed: DIFFERENZE.md.
 
-## 0.3.0 (dated 2026-12-12, the day of its last changes; released when the tag `v0.3.0` has its GitHub release)
+## 0.3.0 (dated 2026-12-13, the day of its last changes; released when the tag `v0.3.0` has its GitHub release)
 
 - `nucleo/openssl.py` and `nucleo/mldsa.py`: the rule "A check by openssl" and the test that ML-DSA is there, written once
   where each work had its own copy; `nucleo/isolation.py`, the CHSH test of isolation; `fonti.py`, the weekly check of the sources a work has pinned. Details: CHANGELOG.md.

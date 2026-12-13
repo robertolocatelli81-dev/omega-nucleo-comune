@@ -200,8 +200,10 @@ Resta fuori: la scelta dei pin uno alla volta di cra e cryptovalid, che usano `-
 Fonte: il prototipo dello studio entanglement del 13/12 (`script/sandbox_isolamento.py`, non in un lavoro pubblicato) e
 `core/bell_leak_test.py` di OMEGA (ea382d4e, privato). **Cambiato:** il verdetto non è più `(S-2)/σ > 5` con σ gaussiano
 ma la coda binomiale esatta delle vittorie, P(Bin(n, 3/4) >= vinte) (valida anche con memoria fra i giri; più stretta del
-limite di Azuma-Hoeffding provato prima, lo stesso test di Merlet Echavarría); il formato delle risposte è
-chiuso; i programmi si trovano come in `run_program`; il seme dei bit è `secrets`, non `random`.
-Lavoro altrui sull'idea (nessun codice preso): Merlet Echavarría, SSRN 7634239 (20/10/2026), Zenodo 23425005 (CC BY 4.0,
+limite di Azuma-Hoeffding provato prima, lo stesso test di Merlet Echavarria); il formato delle risposte è
+chiuso (una risposta per giro); i programmi si trovano come in `run_program` e si fermano con il loro gruppo di
+processi; i bit sono di `secrets` come nel prototipo (`bell_leak_test.py` usa un generatore con seme); accanto a `leak`
+c'è `signalling`, un limite di Azuma-Hoeffding sui marginali, al posto di `|z| > 5`; ingressi non uniformi sono rifiutati.
+Lavoro altrui sull'idea (nessun codice preso): Merlet Echavarria, SSRN 7634239 (20/10/2026), Zenodo 23425005 (CC BY 4.0,
 letto il 13/12: agenti simulati in NumPy, test binomiale esatto); Gallus, Blasiak, Pothos, Entropy 24 (2022) 364;
 Tabia et al., arXiv:2503.18949. Citati nel README.

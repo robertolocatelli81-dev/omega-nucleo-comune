@@ -80,7 +80,7 @@ jobs:
         run: |
           sudo apt-get install -y --no-install-recommends bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-          python tests/test_isolation.py -v Programs.test_bwrap_cuts_the_file_channel
+          python tests/test_isolation.py -v Programs.test_bwrap_cuts_the_file_channel Programs.test_a_sandbox_without_die_with_parent_is_stopped_too
 
   lint:
     runs-on: ubuntu-latest
