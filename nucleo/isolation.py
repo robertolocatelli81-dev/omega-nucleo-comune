@@ -191,12 +191,14 @@ def _resolve(name: str) -> str:
 
 
 class _Job:
-    """Windows: a job object that holds the party and every process it starts afterwards, so that close() stops them
-    all (the equivalent of the POSIX process group). A process the party started before it entered the job (the first
-    instants after CreateProcess) is outside it: shortcut: suspended start would close that gap, it needs CreateProcess
-    by hand."""
+    """Windows: a job object that holds the party and every child it starts afterwards (no breakaway limit is set: a
+    child cannot leave), so that close() stops them all (the equivalent of the POSIX process group). The job is made
+    before the party starts, so one call alone lies between its start and the job. A process the party started
+    before it entered the job (those instants) is outside it: shortcut: suspended start would close that gap, it needs
+    CreateProcess by hand. So is a process it had another one start (WMI, the Task Scheduler, a service): not its
+    child."""
 
-    def __init__(self, handle: int):
+    def __init__(self):
         import ctypes
         from ctypes import wintypes
         k = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -208,14 +210,17 @@ class _Job:
         k.TerminateJobObject.argtypes = (wintypes.HANDLE, wintypes.UINT)
         k.CloseHandle.restype = wintypes.BOOL
         k.CloseHandle.argtypes = (wintypes.HANDLE,)
-        self.k, self.job = k, k.CreateJobObjectW(None, None)
+        self.k, self.job, self.error = k, k.CreateJobObjectW(None, None), ctypes.get_last_error
         if not self.job:
-            raise OSError(ctypes.get_last_error(), "CreateJobObjectW failed")
-        # the handle CreateProcess gave subprocess (all access): no OpenProcess
-        if not k.AssignProcessToJobObject(self.job, handle):
-            err = ctypes.get_last_error()
-            self.close()
-            raise OSError(err, "AssignProcessToJobObject failed: the party could not be put in a job object")
+            raise OSError(self.error(), "CreateJobObjectW failed")
+
+    def take(self, p):
+        """Put the program just started in the job, by the handle CreateProcess gave subprocess (all access: no
+        OpenProcess). One that has already ended cannot enter a job and has nothing left to stop."""
+        if not self.k.AssignProcessToJobObject(self.job, int(p._handle)):
+            err = self.error()
+            if p.poll() is None:
+                raise OSError(err, "AssignProcessToJobObject failed: the party could not be put in a job object")
 
     def close(self):
         if self.job:
@@ -230,23 +235,25 @@ class _Party:
     def __init__(self, argv: Sequence[str], env: Mapping[str, str], cwd: Optional[str], wrapper: Sequence[str]):
         front = [_resolve(wrapper[0]), *wrapper[1:]] if wrapper else []
         cmd = [*front, _resolve(argv[0]), *argv[1:]]
-        self.p = subprocess.Popen(  # nosec B603 - absolute paths from which_absolute, list argv, no shell
-            cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=dict(env), cwd=cwd,
-            shell=False, start_new_session=os.name != "nt")   # its own group: close() stops its children too
-        self.job = None
-        if os.name == "nt":   # the equivalent of the group: a job object
-            try:
-                self.job = _Job(int(self.p._handle))   # the process handle subprocess holds
-            except BaseException:
-                self.p.kill()
-                self.p.wait()
-                raise
         # two lines at most wait to be read: a party that writes without end fills its pipe, not the tester's memory
         self.q: "queue.Queue[bytes]" = queue.Queue(2)
         self.t = threading.Thread(target=self._read, daemon=True)
+        self.job = _Job() if os.name == "nt" else None   # the equivalent of the group, made before the program starts
         try:
+            self.p = subprocess.Popen(  # nosec B603 - absolute paths from which_absolute, list argv, no shell
+                cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=dict(env), cwd=cwd,
+                shell=False, start_new_session=os.name != "nt")   # its own group: close() stops its children too
+        except BaseException:
+            if self.job is not None:
+                self.job.close()
+            raise
+        try:
+            if self.job is not None:
+                self.job.take(self.p)
             self.t.start()
         except BaseException:
+            if self.job is not None:
+                self.job.close()   # whoever entered the job is stopped with it, and its handle is not left open
             self.p.kill()
             self.p.wait()
             raise
@@ -335,7 +342,8 @@ def run_isolation_test(argv_a: Sequence[str], argv_b: Sequence[str], *, env: Map
     ..., "--"]) or ["taskset", "-c", "0"]: the result says whether that isolation holds. Both parties get their bit
     before either answer is read. Both programs are stopped on return and on every refusal; on POSIX each runs in its
     own process group and the whole group is stopped (a process that leaves the group is not); on Windows each runs in
-    a job object and the whole job is stopped."""
+    a job object and the whole job is stopped (not a process started before the program entered the job, nor one it had
+    WMI, the Task Scheduler or a service start)."""
     if not isinstance(env, Mapping) or not all(isinstance(v, (list, tuple)) for v in (argv_a, argv_b, wrapper_a, wrapper_b)):
         raise IsolationRefused("bad_argument", "argv and wrappers are lists of str, env is a mapping")
     for v in (*argv_a, *argv_b, *wrapper_a, *wrapper_b, *env, *env.values()):

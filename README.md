@@ -52,8 +52,9 @@ draw constant answers would be called a leak. A program is an absolute path to a
 PATH folder, never a shell, never a `.bat`/`.cmd` on Windows; the environment is the one given. Arguments are checked
 before a program starts. On return and on every refusal both programs are stopped: on POSIX each runs in its own
 process group and the whole group is stopped (a sandbox's child, a helper), except a process that leaves the group; on
-Windows each runs in a job object and the whole job is stopped, except a process the program started in the instants
-before it entered the job.
+Windows each runs in a job object and the whole job is stopped (a child cannot leave it), except a process the program
+started in the instants before it entered the job and a process it had another one start (WMI, the Task Scheduler, a
+service), which is not its child.
 
 Measured on Linux on 2026-12-13: a channel through a file in `/tmp` gives S = 4 with flat marginals; the same pair
 with B under `bwrap --tmpfs /tmp` gives S = 2 (both in tests/test_isolation.py); a channel through CPU time with both

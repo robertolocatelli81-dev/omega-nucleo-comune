@@ -16,6 +16,7 @@ from unittest import mock
 
 import _common
 from _common import ROOT  # noqa: F401
+from nucleo import isolation
 from nucleo.isolation import (REASONS, IsolationRefused, _is_batch, binomial_tail, chsh_statistic, play,
                               run_isolation_test)
 
@@ -464,29 +465,117 @@ class Programs(unittest.TestCase):
             p.stdout.close()
             p.stdin.close()
 
-    def assert_gone(self):
-        for f in self.started():
-            pid = int(f.rsplit("_", 1)[1])
-            if os.name == "nt":   # os.kill(pid, 0) would END the process there: ask tasklist
-                out = subprocess.run([os.path.join(_common.SYSDIR, "tasklist.exe"), "/FI", "PID eq %d" % pid, "/NH",
+    def runs(self, pid):
+        if os.name == "nt":   # os.kill(pid, 0) would END the process there: ask tasklist
+            def listed(n):
+                out = subprocess.run([os.path.join(_common.SYSDIR, "tasklist.exe"), "/FI", "PID eq %d" % n, "/NH",
                                       "/FO", "CSV"], capture_output=True).stdout.decode("utf-8", "replace")
-                if '"%d"' % pid in out:
-                    self.fail(f + " still runs")
-                continue
-            try:
-                os.kill(pid, 0)
-            except OSError:
-                continue
-            if os.path.exists("/proc/%d/stat" % pid):
-                with open("/proc/%d/stat" % pid) as fh:
-                    if fh.read().rsplit(")", 1)[1].split()[0] in ("Z", "X"):   # ended, not yet reaped by init
-                        continue
-            self.fail(f + " still runs")
+                return '"%d"' % n in out
+            self.assertTrue(listed(os.getpid()), "tasklist does not list this very process: it would list no other")
+            return listed(pid)
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            return False
+        if os.path.exists("/proc/%d/stat" % pid):
+            with open("/proc/%d/stat" % pid) as fh:
+                if fh.read().rsplit(")", 1)[1].split()[0] in ("Z", "X"):   # ended, not yet reaped by init
+                    return False
+        return True
+
+    def assert_gone(self):
+        self.assertTrue(self.runs(os.getpid()))
+        for f in self.started():
+            if self.runs(int(f.rsplit("_", 1)[1])):
+                self.fail(f + " still runs")
+
+    HELPER = ("import subprocess\nc = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'])\n"
+              "open(os.path.join(%r, 'pid_helper_' + str(c.pid)), 'w').close()\n")
+
+    def test_without_the_group_or_the_job_the_helper_of_a_party_outlives_it(self):
+        """The control of the test below: with the group (POSIX) or the job (Windows) taken away, the helper is found
+        running after the return. So that test sees a helper that is not stopped, on each system."""
+        h, threads = self.script("h.py", HONEST), threading.active_count()
+        off = mock.patch("os.killpg") if os.name != "nt" else mock.patch.object(isolation, "_Job", return_value=None)
+        with off as m, self.assertRaises(IsolationRefused) as c:
+            run_isolation_test(h, self.marked("exits", self.HELPER % self.d + "sys.stdin.readline()\n"), env=ENV,
+                               rounds=100, round_timeout=2)
+        self.assertEqual(c.exception.reason, "timeout")
+        self.assertTrue(m.called)
+        (helper,) = [int(f.rsplit("_", 1)[1]) for f in self.started() if f.startswith("pid_helper_")]
+        try:
+            self.assertTrue(self.runs(helper))
+        finally:
+            if os.name == "nt":
+                subprocess.run([os.path.join(_common.SYSDIR, "taskkill.exe"), "/F", "/PID", str(helper)],
+                               capture_output=True)
+            else:
+                os.kill(helper, 9)
+        end = time.time() + 10
+        while self.runs(helper) and time.time() < end:
+            time.sleep(0.05)
+        self.assertFalse(self.runs(helper))
+        while threading.active_count() > threads and time.time() < end:   # the reader ends with the helper's pipe
+            time.sleep(0.05)
+        self.assertEqual(threading.active_count(), threads)
+
+    def test_the_job_object_of_windows_call_by_call(self):
+        """kernel32 replaced by a record of the calls, on every system: the job is ended and its handle closed once; a
+        party that cannot enter it is an error while it runs and none once it has ended."""
+        import ctypes
+        calls, answers = [], {"CreateJobObjectW": 77, "AssignProcessToJobObject": 1}
+
+        class K:
+            def __getattr__(self, name):
+                def f(*a):
+                    calls.append((name, *a))
+                    return answers.get(name, 1)
+                f.__name__ = name
+                self.__dict__[name] = f
+                return f
+
+        class P:
+            _handle, code = 5, None
+
+            def poll(self):
+                return self.code
+        with mock.patch.object(ctypes, "WinDLL", lambda *a, **kw: K(), create=True), \
+                mock.patch.object(ctypes, "get_last_error", lambda: 5, create=True):
+            j = isolation._Job()
+            j.take(P())
+            self.assertEqual(calls, [("CreateJobObjectW", None, None), ("AssignProcessToJobObject", 77, 5)])
+            del calls[:]
+            j.close()
+            j.close()
+            self.assertEqual(calls, [("TerminateJobObject", 77, 1), ("CloseHandle", 77)])
+            answers["AssignProcessToJobObject"] = 0
+            j, p = isolation._Job(), P()
+            with self.assertRaises(OSError) as c:
+                j.take(p)
+            self.assertEqual((c.exception.errno, "AssignProcessToJobObject" in str(c.exception)), (5, True))
+            p.code = 0   # ended before it could enter: nothing to hold, no error
+            j.take(p)
+            del calls[:]
+            j.close()
+            self.assertEqual(calls, [("TerminateJobObject", 77, 1), ("CloseHandle", 77)])
+            answers["CreateJobObjectW"] = 0
+            with self.assertRaises(OSError) as c:
+                isolation._Job()
+            self.assertEqual((c.exception.errno, str(c.exception)), (5, "[Errno 5] CreateJobObjectW failed"))
+
+    @unittest.skipUnless(os.name == "nt", "job objects are Windows'")
+    def test_a_party_that_ended_before_the_job_is_no_error(self):
+        p = subprocess.Popen([sys.executable, "-c", "pass"])
+        p.wait()
+        j = isolation._Job()
+        try:
+            j.take(p)
+        finally:
+            j.close()
 
     def test_children_of_a_party_are_stopped_and_do_not_block(self):   # POSIX: process group; Windows: job object
         h = self.script("h.py", HONEST)
-        helper = ("import subprocess\nc = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'])\n"
-                  "open(os.path.join(%r, 'pid_helper_' + str(c.pid)), 'w').close()\n" % self.d)
+        helper = self.HELPER % self.d
         # the party ends and its helper holds the pipe (no end of file: a timeout); one that never reads the end of
         # input; an honest one, whose helper outlives the test
         with self.assertRaises(IsolationRefused) as c:   # A is the one that never ends: both are stopped
@@ -511,7 +600,7 @@ class Programs(unittest.TestCase):
         self.assertEqual(len(self.started()), 8)
         time.sleep(0.2)
         self.assert_gone()
-        if os.name == "nt":   # leaving a job is not open to a process: nothing more to test there
+        if os.name == "nt":   # a child cannot leave the job (no breakaway limit): nothing more to test there
             return
         # a helper that left the group still holds the pipe: it is not stopped (README), and nobody waits for it
         away = ("import subprocess\nc = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(25)'], "
@@ -552,20 +641,21 @@ class Programs(unittest.TestCase):
                         " time.sleep(0.001)\n print(0, flush=True)\n" % d)
         self.assertEqual(run_isolation_test(a, b, env=ENV, rounds=100, round_timeout=3).rounds, 100)
 
-    @unittest.skipUnless(sys.platform.startswith("linux"), "the tester's peak memory is read from /proc")
     def test_a_party_that_writes_without_end_does_not_fill_the_memory(self):
         # A floods valid answers while the tester waits for B: what waits to be read is 2 lines, not all of them
         flood = self.script("flood.py", "import sys\nwhile True: sys.stdout.buffer.write(b'0\\n' * 4096)\n")
         slow = self.script("slow.py", "import sys, time\nfor l in sys.stdin:\n time.sleep(3); print(0, flush=True)\n")
-        code = ("import sys\nsys.path.insert(0, %r)\nfrom nucleo.isolation import run_isolation_test, IsolationRefused\n"
+        # the peak is tracemalloc's (what Python holds, on every system), not /proc's
+        code = ("import sys, tracemalloc\nsys.path.insert(0, %r)\n"
+                "from nucleo.isolation import run_isolation_test, IsolationRefused\ntracemalloc.start()\n"
                 "try: run_isolation_test(%r, %r, env=%r, rounds=8, round_timeout=10)\n"
                 "except IsolationRefused as e: print(e)\n"
-                "print([l.split()[1] for l in open('/proc/self/status') if l.startswith('VmHWM')][0])\n"
+                "print(tracemalloc.get_traced_memory()[1] // 1024)\n"
                 % (ROOT, flood, slow, ENV))
         out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, env=ENV)
         out = out.stdout.split("\n")
         self.assertEqual(out[0], "bad_answer: A")   # seen at the second round: a line nobody asked for
-        self.assertLess(int(out[1]), 100_000, out)   # kB; without the limit, more than 1 GB in these 3 seconds
+        self.assertLess(int(out[1]), 4_000, out)   # kB; without the limit of 2 lines, more than 30 000 in these 3 seconds
 
     def test_a_party_that_closed_its_input_has_exited(self):
         text = "import os,sys,time\nos.close(0)\nprint(0, flush=True)\ntime.sleep(60)\n"
