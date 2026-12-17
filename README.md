@@ -4,14 +4,14 @@ The common core of Roberto Locatelli's works. The works stay separate; the core 
 copies it into each of them (vendoring), with a manifest of sha256 digests: every work stays installable alone, with
 no new dependency, and its CI tells a copy that was changed or left behind.
 
-Version 0.4.0. Standard library only, Python >= 3.9, Linux, macOS and Windows. Licence Apache-2.0 (LICENSE, NOTICE).
+Version 0.5.0. Standard library only, Python >= 3.9, Linux, macOS and Windows. Licence Apache-2.0 (LICENSE, NOTICE).
 
 | Module | Functions |
 |---|---|
 | `nucleo/programs.py` | `which_absolute(name)`: a program of an absolute PATH folder (on Windows one that names its drive), never the current folder; `run_program(argv, env=, timeout=)`: no shell (on Windows a `.bat` or `.cmd` file is refused: the system would run it through `cmd.exe`), the environment given and nothing else, stdin empty |
 | `nucleo/files.py` | `create_exclusive`, `create_private`, `private_tmpdir`: a random name, `O_CREAT\|O_EXCL\|O_NOFOLLOW`, at most 64 tries and only on a name already taken; on Windows the access list of the owner alone, and a name the system reserves is refused |
 | `nucleo/jsonio.py` | `json_loads_strict(s, max_depth=512)`: the loader for data from outside, under the rule "Strict JSON" below; `json_loads_bounded(s, max_depth=512)`: nesting refused by a linear scan before the parser, the same bound on every Python, every encoding json.loads reads and wherever the caller stands in its stack (no other rule: duplicates, NaN, a BOM in bytes pass as in json.loads) |
-| `nucleo/openssl.py` | `run_openssl(args, env=, timeout=)`: openssl's answer, or `NotRun`; `anchors_above(...)`; `CHAIN`: the options of a chain check. Rule "A check by openssl" below |
+| `nucleo/openssl.py` | `run_openssl(args, env=, timeout=)`: openssl's answer, or `NotRun`; `anchors_above(...)`; `CHAIN`: the options of a chain check; `weak_token_signature(reply)`, `SIGNER_DIGESTS` (0.5.0). Rule "A check by openssl" below |
 | `nucleo/mldsa.py` | `mldsa_private_class(level)`: the private key class of `cryptography` for ML-DSA-44, -65 or -87 when the ALGORITHM is there, else None: the module `mldsa` can be there without it (the Linux wheel of 47.0.0) |
 | `nucleo/isolation.py` | `run_isolation_test(argv_a, argv_b, env=, rounds=2000, wrapper_a=, wrapper_b=)`, `play(ask_a, ask_b)`, `chsh_statistic(records)`: do two parties pass information while they answer? Rule "Isolation by CHSH" below |
 | `nucleo/canonical.py` | `canonical_json_sorted_ascii` (the form of the current formats, NaN refused) and `canonical_json_jcs` (RFC 8785) |
@@ -116,6 +116,13 @@ it after reading), floats as Python floats.
    two certificates, when it holds any PEM block but `CERTIFICATE` / `X509 CERTIFICATE` (a `TRUSTED CERTIFICATE` can carry
    `openssl x509 -addreject`), when a `-----BEGIN` does not start its line, when openssl cannot load the file, and when no
    path reaches a root (256 paths are tried, at most) or the path is the whole file.
+5. **No token signed over MD5 or SHA-1** (0.5.0). `CHAIN` looks at the certificates, not at the token's own signature: a
+   token of `openssl ts -reply` with `signer_digest = sha1` passes `ts -verify` with it (measured with OpenSSL 3.0.22 on
+   2026-12-17). Before `ts -verify` the work calls `weak_token_signature(reply)`; a reason refuses the token. It reads every
+   SignerInfo (RFC 5652 §5.3) as DER: a digestAlgorithm that is not SHA-2 or SHA-3 (`SIGNER_DIGESTS`, a closed list of ten
+   identifiers) is a reason, and so is one it cannot read. MD2, MD4, MD5 and SHA-1 are named; anything else is named by
+   its identifier, because openssl reads sha1WithRSAEncryption written there as SHA-1 and md5WithRSAEncryption as MD5
+   and verifies the token (measured with OpenSSL 3.0.22 on 2026-12-17).
 
 ## Sources that move (rule of version 0.3.0)
 
@@ -171,6 +178,12 @@ python3 -m unittest discover -s tests -v
 checks its sha256); its vectors are not kept here (DIFFERENZE.md, section «Vettori di RFC 8785»).
 
 Where each function comes from and what changed: DIFFERENZE.md.
+
+## 0.5.0 (dated 2026-12-17, the day of its last changes; released when the tag `v0.5.0` has its GitHub release)
+
+- Security: `weak_token_signature(reply)`, rule 5 of "A check by openssl". `CHAIN` refuses a certificate signed with MD5
+  or SHA-1, not a token whose own signature is made over SHA-1: such a token passed `ts -verify` with it. Each work
+  that calls `ts -verify` calls this first. Details: CHANGELOG.md.
 
 ## 0.4.0 (dated 2026-12-13, the day of its last changes; released when the tag `v0.4.0` has its GitHub release)
 

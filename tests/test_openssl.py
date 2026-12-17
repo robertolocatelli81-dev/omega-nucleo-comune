@@ -313,6 +313,167 @@ class Chains(unittest.TestCase):
             got = run(["ts", "-verify", *O.CHAIN, "-digest", DIGEST, "-in", r, "-CAfile", self.p("root.crt")])
             self.assertEqual(got.returncode == 0, want, (md, got.stderr))
 
+    def test_a_token_signed_over_sha1_passes_chain_and_is_refused_by_rule_5(self):
+        self.cert("root", "r", "ca")
+        self.cert("tsa", "t", "tsa", "root")
+        q = self.p("q.tsq")
+        self.do("ts", "-query", "-digest", DIGEST, "-sha256", "-cert", "-out", q)
+        c = {n: self.p(n).replace(os.sep, "/") for n in ("serial", "tsa.crt", "tsa.key")}
+        for md, why in (("sha256", None), ("sha1", "the token's signature is made over SHA-1 (SignerInfo digestAlgorithm)")):
+            self.put("serial", b"01\n")
+            self.put("tsa.cnf", ("[ t1 ]\nserial = %s\ncrypto_device = builtin\nsigner_cert = %s\nsigner_key = %s\n"
+                                 "signer_digest = %s\ndefault_policy = 1.2.3.4.1\ndigests = sha256\n"
+                                 "ess_cert_id_alg = sha256\n" % (c["serial"], c["tsa.crt"], c["tsa.key"], md)).encode())
+            r = self.p("r_%s.tsr" % md)
+            self.do("ts", "-reply", "-queryfile", q, "-config", self.p("tsa.cnf"), "-section", "t1", "-out", r)
+            got = run(["ts", "-verify", *O.CHAIN, "-digest", DIGEST, "-in", r, "-CAfile", self.p("root.crt")])
+            self.assertEqual(got.returncode, 0, (md, got.stderr))      # CHAIN alone takes both
+            with open(r, "rb") as f:
+                reply = f.read()
+            self.assertEqual(O.weak_token_signature(reply), why, md)
+            if md == "sha1":
+                # the same token with sha1WithRSAEncryption written where the digest is named (the SignerInfo and
+                # digestAlgorithms, which no signature covers): openssl verifies it as SHA-1. None on f01c9a1
+                alias, a = _with_digest_oid(reply, "2a864886f70d010105"), self.p("alias.tsr")
+                self.put("alias.tsr", alias)
+                self.put("alias.der", _tlv(0x30, O._der_items(O._der_items(alias)[0][1])[1][1]))   # the token
+                self.do("cms", "-verify", "-noverify", "-inform", "DER", "-in", self.p("alias.der"), "-binary", "-out",
+                        self.p("alias.out"))   # positive control: openssl takes the signature
+                self.assertEqual(O.weak_token_signature(alias),
+                                 "the token's signature is made over the algorithm 1.2.840.113549.1.1.5 "
+                                 "(SignerInfo digestAlgorithm)")
+                got = run(["ts", "-verify", *O.CHAIN, "-digest", DIGEST, "-in", a, "-CAfile", self.p("root.crt")])
+                self.assertEqual(got.returncode, 0, got.stderr)        # CHAIN alone takes this one too
+
+
+def _tlv(tag, v):
+    n = len(v)
+    if n < 0x80:
+        return bytes([tag, n]) + v
+    k = (n.bit_length() + 7) // 8
+    return bytes([tag, 0x80 | k]) + n.to_bytes(k, "big") + v
+
+
+def _reply(oid_hex, sid_tag=0x30, sis=1, si_tag=0x30, content_tag=0xA0, token_tag=0x30, sd_tag=0x30, sis_tag=0x31):
+    alg = _tlv(0x30, _tlv(0x06, bytes.fromhex(oid_hex)) + _tlv(0x05, b""))
+    si = _tlv(si_tag, _tlv(0x02, b"\x01") + _tlv(sid_tag, b"\x01") + alg)
+    sd = _tlv(sd_tag, _tlv(0x02, b"\x03") + _tlv(0x31, b"") + _tlv(0x30, b"") + _tlv(sis_tag, si * sis))
+    content = _tlv(0x06, bytes.fromhex("2a864886f70d010702")) + _tlv(content_tag, sd)
+    return _tlv(0x30, _tlv(0x30, _tlv(0x02, b"\x00")) + _tlv(token_tag, content))
+
+
+def _with_digest_oid(reply, oid_hex):
+    """`reply` with `oid_hex` as the digest of its first SignerInfo and of digestAlgorithms; nothing else changes"""
+    def cat(els):
+        return b"".join(_tlv(t, v) for t, v in els)
+    kids = O._der_items(O._der_items(reply)[0][1])
+    ci = O._der_items(kids[1][1])
+    sd = O._der_items(O._der_items(ci[1][1])[0][1])
+    si = O._der_items(O._der_items(sd[-1][1])[0][1])
+    alg = _tlv(0x06, bytes.fromhex(oid_hex)) + cat(O._der_items(si[2][1])[1:])
+    si[2], sd[1] = (0x30, alg), (0x31, _tlv(0x30, alg))
+    sd[-1] = (0x31, _tlv(0x30, cat(si)))
+    return _tlv(0x30, cat(kids[:1]) + _tlv(0x30, cat(ci[:1]) + _tlv(0xA0, _tlv(0x30, cat(sd)))))
+
+
+class TokenSignature(unittest.TestCase):
+    OIDS = {"MD2": "2a864886f70d0202", "MD4": "2a864886f70d0204", "MD5": "2a864886f70d0205", "SHA-1": "2b0e03021a",
+            "SHA-256": "608648016503040201"}
+
+    def test_each_digest_and_both_sid_forms(self):
+        for name, oid in self.OIDS.items():
+            for sid in (0x30, 0x80):
+                why = O.weak_token_signature(_reply(oid, sid))
+                if name == "SHA-256":
+                    self.assertIsNone(why)
+                else:
+                    self.assertEqual(why, "the token's signature is made over %s (SignerInfo digestAlgorithm)" % name)
+        self.assertEqual(O.WEAK_DIGESTS["1.3.14.3.2.26"], "SHA-1")
+
+    def test_the_list_of_digests_is_closed(self):
+        """SHA-2 and SHA-3 pass; any other identifier is a reason, by its number. On f01c9a1 each of the seven gave
+        None, and openssl reads the first three as SHA-1, MD5 and MD4"""
+        for n in range(1, 11):
+            for sid in (0x30, 0x80):
+                self.assertIsNone(O.weak_token_signature(_reply("60864801650304020%x" % n, sid)), n)
+        self.assertEqual(len(O.SIGNER_DIGESTS), 10)
+        for dotted, oid in (("1.2.840.113549.1.1.5", "2a864886f70d010105"), ("1.2.840.113549.1.1.4", "2a864886f70d010104"),
+                            ("1.2.840.113549.1.1.3", "2a864886f70d010103"), ("1.3.36.3.2.1", "2b24030201"),
+                            ("1.2.840.10045.4.1", "2a8648ce3d0401"), ("2.16.840.1.101.3.4.2.11", "60864801650304020b"),
+                            ("2.16.840.1.101.3.4.2.0", "608648016503040200")):
+            for sid in (0x30, 0x80):
+                self.assertEqual(O.weak_token_signature(_reply(oid, sid)),
+                                 "the token's signature is made over the algorithm %s (SignerInfo digestAlgorithm)" % dotted)
+
+    def test_every_signer_info_is_read(self):
+        good, weak = _reply(self.OIDS["SHA-256"]), _reply(self.OIDS["MD5"])
+        alg = lambda h: _tlv(0x30, _tlv(0x06, bytes.fromhex(h)) + _tlv(0x05, b""))  # noqa: E731
+        si = lambda h: _tlv(0x30, _tlv(0x02, b"\x01") + _tlv(0x80, b"\x01") + alg(h))  # noqa: E731
+        sis = si(self.OIDS["SHA-256"]) + si(self.OIDS["MD5"])
+        sd = _tlv(0x30, _tlv(0x02, b"\x03") + _tlv(0x31, b"") + _tlv(0x30, b"") + _tlv(0x31, sis))
+        both = _tlv(0x30, _tlv(0x30, _tlv(0x02, b"\x00")) + _tlv(0x30, _tlv(0x06, b"\x2a") + _tlv(0xA0, sd)))
+        sd = _tlv(0x30, _tlv(0x02, b"\x03") + _tlv(0x31, b"") + _tlv(0x30, b"") +
+                  _tlv(0x31, si(self.OIDS["MD5"]) + si(self.OIDS["SHA-256"])))                # the weak one first
+        first = _tlv(0x30, _tlv(0x30, _tlv(0x02, b"\x00")) + _tlv(0x30, _tlv(0x06, b"\x2a") + _tlv(0xA0, sd)))
+        self.assertIn("MD5", O.weak_token_signature(first))
+        self.assertIsNone(O.weak_token_signature(good))
+        self.assertIn("MD5", O.weak_token_signature(weak))
+        self.assertIn("MD5", O.weak_token_signature(both))
+
+    def test_what_is_not_read_is_a_reason(self):
+        status = _tlv(0x30, _tlv(0x02, b"\x00"))
+
+        def resp(si_set):
+            return _tlv(0x30, status + _tlv(0x30, _tlv(0x06, b"\x2a") + _tlv(0xA0, _tlv(0x30, _tlv(0x31, si_set)))))
+        good = _reply(self.OIDS["SHA-256"])
+        body = O._der_items(good)[0][1]
+        self.assertEqual(_tlv(0x30, body), good)
+        for bad in (_reply(self.OIDS["SHA-256"], sis=0),                       # no SignerInfo
+                    _reply(self.OIDS["SHA-256"], si_tag=0x31),                   # a SignerInfo that is a SET
+                    _reply(self.OIDS["SHA-256"], content_tag=0xA1),              # the content under another tag
+                    _reply(self.OIDS["SHA-256"], token_tag=0x31),                # the token under another tag
+                    _reply(self.OIDS["SHA-256"], sd_tag=0x31),                   # SignedData that is a SET
+                    _reply(self.OIDS["SHA-256"], sis_tag=0x30),                  # signerInfos that is a SEQUENCE
+                    _tlv(0x31, body),                                            # the reply under another tag
+                    good + good,                                                # two replies
+                    _tlv(0x30, body + _tlv(0x05, b"")),                          # a third element
+                    _tlv(0x30, b""),                                             # no status
+                    good + b"\x00",                                             # a byte after the reply
+                    good[:-1],                                                  # cut
+                    b"\x30\x80" + good[2:] + b"\x00\x00",                      # indefinite length (BER)
+                    b"\x30\x81" + good[1:],                                      # a long form for a short length
+                    b"\x30\x82\x00" + good[1:],                                  # a length with a leading zero byte
+                    b"\x30" + bytes([good[1] + 1]) + good[2:],                    # a length past the end
+                    _tlv(0x30, status + _tlv(0x30, _tlv(0x06, b"\x2a") + _tlv(0x04, b""))),   # content not [0]
+                    resp(_tlv(0x30, _tlv(0x02, b"\x01"))),                       # no digestAlgorithm
+                    resp(_tlv(0x30, _tlv(0x02, b"\x01") + _tlv(0x80, b"\x01") + _tlv(0x30, _tlv(0x04, b"")))),
+                    resp(_tlv(0x30, _tlv(0x02, b"\x01") + _tlv(0x80, b"\x01") + _tlv(0x30, _tlv(0x06, b"\x80\x01")))),
+                    resp(_tlv(0x04, b"x")),                                     # SignerInfo not a SEQUENCE
+                    b"", b"\x30", b"\x1f\x00"):
+            self.assertIsNotNone(O.weak_token_signature(bad), bad.hex())
+
+    def test_der_lengths_in_their_shortest_form_only(self):
+        self.assertEqual(O._der_items(b"\x04\x81\x80" + b"x" * 128), [(4, b"x" * 128)])
+        for bad in (b"\x04\x82\x00\x80" + b"x" * 128, b"\x04\x81\x7f" + b"x" * 127, b"\x04\x80", b"\x04\x85" + b"\x01" * 5,
+                    b"\x04\x81", b"\x04\x82\x01", b"\x1f\x00", b"\x3f\x81\x01\x00", b"\x04"):
+            with self.assertRaises(ValueError, msg=bad[:6].hex()):
+                O._der_items(bad)
+
+    def test_an_object_identifier_in_its_shortest_form_only(self):
+        self.assertEqual(O._oid(bytes.fromhex("608648016503040201")), "2.16.840.1.101.3.4.2.1")
+        self.assertEqual(O._oid(bytes.fromhex("883703")), "2.999.3")
+        self.assertEqual(O._oid(bytes.fromhex("2b0e03021a")), "1.3.14.3.2.26")
+        # empty, cut, an arc with a leading 0x80 (SHA-256 so written)
+        for bad in ("", "2a86", "60864801650304028001", "8001"):
+            with self.assertRaises(ValueError, msg=bad):
+                O._oid(bytes.fromhex(bad))
+            self.assertEqual(O.weak_token_signature(_reply(bad)), "the token's SignerInfo is not read", bad)
+        for cut in (b"\x30\x81", b"\x30\x82\x01", b"\x30\x03\x30\x81"):
+            self.assertIsNotNone(O.weak_token_signature(cut), cut.hex())
+
+    def test_a_rejection_without_a_token_is_left_to_its_status(self):
+        self.assertIsNone(O.weak_token_signature(_tlv(0x30, _tlv(0x30, _tlv(0x02, b"\x02")))))
+
 
 if __name__ == "__main__":
     sys.exit(unittest.main())

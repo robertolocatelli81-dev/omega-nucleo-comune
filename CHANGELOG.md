@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.5.0 — 2026-12-17
+
+- Security, `nucleo/openssl.py`: `weak_token_signature(reply)`, `SIGNER_DIGESTS` and `WEAK_DIGESTS`, rule 5 of "A check
+  by openssl" in README.md. `CHAIN` (`-auth_level 1 -propquery ""`) looks at the certificates of the chain, not at the
+  token's own signature: a token of `openssl ts -reply` with `signer_digest = sha1`, under a chain of SHA-256
+  certificates, passes `openssl ts -verify` with `CHAIN` (exit 0, measured with OpenSSL 3.0.22 on 2026-12-17).
+  `weak_token_signature` reads every SignerInfo of the token (RFC 5652 §5.3) as DER and names a digestAlgorithm that
+  is not SHA-2 or SHA-3 (`SIGNER_DIGESTS`, a closed list of ten identifiers): MD2, MD4, MD5 and SHA-1 by name, anything
+  else by its identifier, because openssl reads sha1WithRSAEncryption written there as SHA-1 and md5WithRSAEncryption
+  as MD5 and verifies the token (measured with OpenSSL 3.0.22 on 2026-12-17). It also names a SignerInfo it cannot
+  read (BER, a cut reply, a length not in its shortest form); a reply without a token is left to its status. The same
+  check was written in omega-evidence (0.16.0, in preparation) and omega-cra-evol (0.15.0, in preparation) on
+  2026-12-17.
+- Tests: tests/test_openssl.py, `TokenSignature` (the four weak identifiers and SHA-256 in both forms of `sid`, the ten
+  identifiers of the closed list and seven outside it, a weak SignerInfo before and after a good one, 24 replies not
+  read, the shortest form of a DER length and of an object identifier, a rejection without a token) and a real token
+  of `openssl ts -reply` signed over SHA-1 and over SHA-256, and the SHA-1 one with sha1WithRSAEncryption written as
+  its digest. 38 mutants of the new lines: 37 fail a test; one (a length of more than four bytes is refused) changes
+  no answer on a reply shorter than 4 GiB.
+
 ## 0.4.0 — 2026-12-13
 
 - `nucleo/isolation.py`: `run_isolation_test`, `play`, `chsh_statistic`, `binomial_tail`, `IsolationResult` (two
