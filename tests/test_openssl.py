@@ -343,13 +343,18 @@ class Chains(unittest.TestCase):
                 alias, a = _with_digest_oid(reply, "2a864886f70d010105"), self.p("alias.tsr")
                 self.put("alias.tsr", alias)
                 self.put("alias.der", _tlv(0x30, O._der_items(O._der_items(alias)[0][1])[1][1]))   # the token
+                # positive control: openssl takes the signature; OpenSSL 4.1.0 (Windows runners, 2026-12-17) does not
+                # fetch the alias as a digest ("unsupported"), and there the alias passes nothing
+                took = None
                 if signed_sha1:
-                    self.do("cms", "-verify", "-noverify", "-inform", "DER", "-in", self.p("alias.der"), "-binary",
-                            "-out", self.p("alias.out"))   # positive control: openssl takes the signature
+                    got = run(["cms", "-verify", "-noverify", "-inform", "DER", "-in", self.p("alias.der"), "-binary",
+                               "-out", self.p("alias.out")])
+                    took = got.returncode == 0
+                    self.assertTrue(took or b"unsupported" in got.stderr, got.stderr)
                 self.assertEqual(O.weak_token_signature(alias),
                                  "the token's signature is made over the algorithm 1.2.840.113549.1.1.5 "
                                  "(SignerInfo digestAlgorithm)")
-                if signed_sha1:
+                if took:
                     got = run(["ts", "-verify", *O.CHAIN, "-digest", DIGEST, "-in", a, "-CAfile", self.p("root.crt")])
                     self.assertEqual(got.returncode, 0, got.stderr)    # CHAIN alone takes this one too
 
