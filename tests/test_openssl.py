@@ -330,6 +330,12 @@ class Chains(unittest.TestCase):
             self.assertEqual(got.returncode, 0, (md, got.stderr))      # CHAIN alone takes both
             with open(r, "rb") as f:
                 reply = f.read()
+            # on 2026-12-17 OpenSSL 4.1.0 (Windows runners) and the openssl of the macOS runners gave a token not
+            # signed over SHA-1 when asked: there SHA-1 is written in the name of the digest, so the refusal is
+            # asserted on every openssl, and the positive control below only where openssl did sign over SHA-1
+            signed_sha1 = md == "sha1" and O.weak_token_signature(reply) is not None
+            if md == "sha1" and not signed_sha1:
+                reply = _with_digest_oid(reply, "2b0e03021a")
             self.assertEqual(O.weak_token_signature(reply), why, md)
             if md == "sha1":
                 # the same token with sha1WithRSAEncryption written where the digest is named (the SignerInfo and
@@ -337,13 +343,15 @@ class Chains(unittest.TestCase):
                 alias, a = _with_digest_oid(reply, "2a864886f70d010105"), self.p("alias.tsr")
                 self.put("alias.tsr", alias)
                 self.put("alias.der", _tlv(0x30, O._der_items(O._der_items(alias)[0][1])[1][1]))   # the token
-                self.do("cms", "-verify", "-noverify", "-inform", "DER", "-in", self.p("alias.der"), "-binary", "-out",
-                        self.p("alias.out"))   # positive control: openssl takes the signature
+                if signed_sha1:
+                    self.do("cms", "-verify", "-noverify", "-inform", "DER", "-in", self.p("alias.der"), "-binary",
+                            "-out", self.p("alias.out"))   # positive control: openssl takes the signature
                 self.assertEqual(O.weak_token_signature(alias),
                                  "the token's signature is made over the algorithm 1.2.840.113549.1.1.5 "
                                  "(SignerInfo digestAlgorithm)")
-                got = run(["ts", "-verify", *O.CHAIN, "-digest", DIGEST, "-in", a, "-CAfile", self.p("root.crt")])
-                self.assertEqual(got.returncode, 0, got.stderr)        # CHAIN alone takes this one too
+                if signed_sha1:
+                    got = run(["ts", "-verify", *O.CHAIN, "-digest", DIGEST, "-in", a, "-CAfile", self.p("root.crt")])
+                    self.assertEqual(got.returncode, 0, got.stderr)    # CHAIN alone takes this one too
 
 
 def _tlv(tag, v):
