@@ -334,6 +334,12 @@ class Chains(unittest.TestCase):
             # signed over SHA-1 when asked: there SHA-1 is written in the name of the digest, so the refusal is
             # asserted on every openssl, and the positive control below only where openssl did sign over SHA-1
             signed_sha1 = md == "sha1" and O.weak_token_signature(reply) is not None
+            if md == "sha1":
+                # which case ran is written in the log; where NUCLEO_REQUIRE_SHA1_TOKEN is set (the Linux runners of
+                # the CI) a token not signed over SHA-1 is a failure, so the positive controls cannot be lost unseen
+                sys.stderr.write("rule 5: token of ts -reply signed over SHA-1: %s ... " % ("yes" if signed_sha1 else "no"))
+                self.assertTrue(signed_sha1 or not os.environ.get("NUCLEO_REQUIRE_SHA1_TOKEN"),
+                                "openssl did not sign the token over SHA-1")
             if md == "sha1" and not signed_sha1:
                 reply = _with_digest_oid(reply, "2b0e03021a")
             self.assertEqual(O.weak_token_signature(reply), why, md)
@@ -343,14 +349,18 @@ class Chains(unittest.TestCase):
                 alias, a = _with_digest_oid(reply, "2a864886f70d010105"), self.p("alias.tsr")
                 self.put("alias.tsr", alias)
                 self.put("alias.der", _tlv(0x30, O._der_items(O._der_items(alias)[0][1])[1][1]))   # the token
-                # positive control: openssl takes the signature; OpenSSL 4.1.0 (Windows runners, 2026-12-17) does not
-                # fetch the alias as a digest ("unsupported"), and there the alias passes nothing
+                # positive control: openssl takes the signature; OpenSSL 4.1.0 (Windows runners, 2026-12-17, measured
+                # in omega-evidence on a token of cms -sign -md sha1) does not fetch the alias as a digest ("unsupported
+                # ... Algorithm (sha1WithRSAEncryption"), and there the alias passes nothing. "unsupported" alone is
+                # also in other refusals ("unsupported content type" for a token that is not read)
                 took = None
                 if signed_sha1:
                     got = run(["cms", "-verify", "-noverify", "-inform", "DER", "-in", self.p("alias.der"), "-binary",
                                "-out", self.p("alias.out")])
                     took = got.returncode == 0
-                    self.assertTrue(took or b"unsupported" in got.stderr, got.stderr)
+                    self.assertTrue(took or (b"unsupported" in got.stderr and b"(sha1WithRSAEncryption" in got.stderr),
+                                    got.stderr)
+                    sys.stderr.write("alias taken by openssl: %s ... " % ("yes" if took else "no, unsupported"))
                 self.assertEqual(O.weak_token_signature(alias),
                                  "the token's signature is made over the algorithm 1.2.840.113549.1.1.5 "
                                  "(SignerInfo digestAlgorithm)")

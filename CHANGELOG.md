@@ -17,7 +17,12 @@
   identifiers of the closed list and seven outside it, a weak SignerInfo before and after a good one, 24 replies not
   read, the shortest form of a DER length and of an object identifier, a rejection without a token) and a real token
   of `openssl ts -reply` signed over SHA-1 and over SHA-256, and the SHA-1 one with sha1WithRSAEncryption written as
-  its digest. 38 mutants of the new lines: 37 fail a test; one (a length of more than four bytes is refused) changes
+  its digest. Where openssl does not sign a token over SHA-1 when `signer_digest = sha1` asks for it (OpenSSL 4.1.0 on
+  the Windows runners and the openssl of the macOS runners, CI of 2026-12-17) the test writes SHA-1 as the name of the
+  digest of the token it got and asserts the same refusals, without the two controls by openssl (`cms -verify` and
+  `ts -verify` of the alias); in the step of the chains on the Linux runners of the CI that case is a failure
+  (`NUCLEO_REQUIRE_SHA1_TOKEN`).
+  38 mutants of the new lines: 37 fail a test; one (a length of more than four bytes is refused) changes
   no answer on a reply shorter than 4 GiB.
 
 ## 0.4.0 — 2026-12-13
