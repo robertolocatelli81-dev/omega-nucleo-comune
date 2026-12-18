@@ -129,7 +129,15 @@ class Accepts(unittest.TestCase):
         self.assertEqual(tix[2].declared_timestamp, "2026-12-18T00:00:02.000Z")
         nb = bb.not_before(text(STRAND), text(RUN[3]), STRAND["cid"].text)
         self.assertEqual(nb, {"chain": STRAND["cid"].text, "index": 3, "cid": RUN[3]["cid"].text,
-                              "declared_timestamp": "2026-12-18T00:00:03.000Z"})
+                              "declared_timestamp": "2026-12-18T00:00:03.000Z", "signature_algorithm": "RS256",
+                              "time_source": "twine/1.0"})
+        from nucleo.registry import DEFAULT          # the names not_before gives are names of the registry
+        self.assertEqual(DEFAULT.time_source_role(nb["time_source"]), "not_before")
+        self.assertEqual(DEFAULT.allowed_until(nb["signature_algorithm"]), 2035)
+        self.assertEqual({h for h, _ in bb.HASHES.values()} - set(DEFAULT.hashes()), set())
+        self.assertLessEqual(set(bb.CURBY_STOPPED), set(bb.CURBY_CHAINS))
+        self.assertEqual(bb.CURBY_STOPPED["CURBy-Q"], "2025-08-22")
+        self.assertNotIn("CURBy-RNG", bb.CURBY_STOPPED)
 
     def test_every_hash_of_the_list(self):
         for code in bb.HASHES:

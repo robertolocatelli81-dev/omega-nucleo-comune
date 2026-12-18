@@ -30,6 +30,7 @@ REASONS = ("json", "shape", "unknown_key", "missing_key", "wrong_type", "reserve
 HASHES = {0x12: ("sha256", 32), 0x13: ("sha512", 64), 0x16: ("sha3_256", 32), 0x14: ("sha3_512", 64)}
 DAG_CBOR = 0x71
 MIN_RSA_BITS = 2048
+SIGNATURE_ALGORITHM, TIME_SOURCE = "RS256", "twine/1.0"     # names of nucleo/registry.py
 
 # The chains of the CURBy group and the Bell-experiment status chain, read from
 # https://random.colorado.edu/api/chains on 2026-12-18 (their CIDs bind their keys).
@@ -50,6 +51,10 @@ CURBY_CHAINS = {
         "bafyriqa5k2d3t3r774geicueaed2wc2fosjwqeexfhwbptfgq7rcn5mwucn"
         "hfeuxu2nxbrch3rl6yqjlozhuswo5ln3xwjm35iftt3tpqlcgs",
 }
+
+# Chains that publish no more, with the day of their last pulse as the beacon wrote it (read on 2026-12-18; the
+# weekly sources-drift job of this repository reads the head of CURBy-Q and turns red when a new pulse is there).
+CURBY_STOPPED = {"CURBy-Q": "2025-08-22", "NIST-bell-experiment": "2025-08-22", "CURBy-Timestamp": "2024-07-08"}
 
 _SPEC = re.compile(r"twine/1\.0\.x(/[a-z0-9_-]{1,32}/[0-9]{1,3}\.[0-9]{1,3}\.x)?\Z")
 _B32 = re.compile(r"b[a-z2-7]+\Z")
@@ -392,8 +397,11 @@ def verify_run(strand: Strand, texts) -> list:
 
 def not_before(strand_text, tixel_text, pinned: str) -> dict:
     """What a document that names this pulse's CID can claim: written after the pulse existed. The pulse is checked
-    against the pinned chain; `declared_timestamp` is the beacon's word, signed, not a proof of time."""
+    against the pinned chain; `declared_timestamp` is the beacon's word, signed, not a proof of time.
+    `signature_algorithm` and `time_source` are names of nucleo/registry.py: the pulse proves what it proves while
+    that algorithm is allowed, or longer if the pulse itself was time-stamped before (README, "A window of time")."""
     strand = verify_strand(strand_text, pinned=pinned)
     tixel = verify_tixel(tixel_text, strand)
     return {"chain": strand.cid.text, "index": tixel.index, "cid": tixel.cid.text,
-            "declared_timestamp": tixel.declared_timestamp}
+            "declared_timestamp": tixel.declared_timestamp, "signature_algorithm": SIGNATURE_ALGORITHM,
+            "time_source": TIME_SOURCE}

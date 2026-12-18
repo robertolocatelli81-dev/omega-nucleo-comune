@@ -14,6 +14,8 @@ Version 0.6.0 (in preparation). Standard library only, Python >= 3.9, Linux, mac
 | `nucleo/openssl.py` | `run_openssl(args, env=, timeout=)`: openssl's answer, or `NotRun`; `anchors_above(...)`; `CHAIN`: the options of a chain check; `weak_token_signature(reply)`, `SIGNER_DIGESTS` (0.5.0). Rule "A check by openssl" below |
 | `nucleo/mldsa.py` | `mldsa_private_class(level)`: the private key class of `cryptography` for ML-DSA-44, -65 or -87 when the ALGORITHM is there, else None: the module `mldsa` can be there without it (the Linux wheel of 47.0.0) |
 | `nucleo/isolation.py` | `run_isolation_test(argv_a, argv_b, env=, rounds=2000, wrapper_a=, wrapper_b=)`, `play(ask_a, ask_b)`, `chsh_statistic(records)`: do two parties pass information while they answer? Rule "Isolation by CHSH" below |
+| `nucleo/registry.py` | `DEFAULT` (`omega-registry/1`), `Registry.signature_status(name, year)`, `allowed_until(name)`, `hash_function(name)`, `time_source_role(kind)`, `extended(version, ...)` (0.6.0): the closed, versioned lists of signature algorithms, hash functions and sources of time. Rule "Algorithms and sources of time" below |
+| `nucleo/longterm.py` | `time_window(not_before, not_after)`, `verify_renewal(text, digest_of, check_stamp, now)`, `next_imprint(...)`, `append_link(...)` (0.6.0): a window of time, and the chain of time-stamps that keeps its upper bound when algorithms age (format `omega-renewal/1`). Rule "A window of time and its renewal" below |
 | `nucleo/bell_beacon.py` | `verify_strand(text, pinned=)`, `verify_tixel(text, strand)`, `verify_run(strand, texts)`, `not_before(...)`, `CURBY_CHAINS` (0.6.0): offline check of the records of a Twine beacon such as CURBy. Rule "A Twine beacon" below |
 | `nucleo/canonical.py` | `canonical_json_sorted_ascii` (the form of the current formats, NaN refused) and `canonical_json_jcs` (RFC 8785) |
 
@@ -36,7 +38,9 @@ before its data; Twine documentation, "Time Ordering"): `not_before` returns the
 timestamp the beacon wrote, signed by the beacon and not proven by the check.
 
 What it does not check: the Bell test behind a round of CURBy-Q (the payload is read as opaque data), whether the beacon
-still runs, the keys' custody. Read on 2026-12-18: the chains CURBy-Q (device-independent randomness from the Bell
+still runs, the keys' custody. `CURBY_STOPPED` names the chains that publish no more and the day of their last pulse,
+as read on 2026-12-18; `SOURCES.json` pins the sha256 of the answer of CURBy-Q's last pulse, and the weekly
+`sources-drift` job turns red when the chain has a new one. Read on 2026-12-18: the chains CURBy-Q (device-independent randomness from the Bell
 test) and NIST-bell-experiment have their last pulse on 2025-08-22 (CURBy-Q index 84647, round 28298); CURBy-RNG, a
 modified NIST beacon protocol without the Bell test, publishes every minute. The Bell test and its certification are
 described in G. A. Kavuri et al., "Traceable random numbers from a non-local quantum advantage", Nature 642, 916-921
@@ -59,6 +63,88 @@ the records of the live API. Terms: the NIST release of 2025-06-11 (updated 2025
 service" "for anyone to use"; no licence on the records was found on the beacon's site or in its repositories: the
 tests here make their own records with their own key, and the records of CURBy are read from a folder outside the
 repository (`NUCLEO_TWINE_VECTORS`), checked against the sha256 of the files read on 2026-12-18.
+
+How long it holds: the signature of a pulse is RS256, a name of `nucleo/registry.py` (`not_before` returns it as
+`signature_algorithm`, with `time_source` `twine/1.0`). Who can forge that signature can write a pulse with any
+timestamp, and a document made earlier could name it. A pulse kept as a proof beyond the years of RS256 in the registry
+is therefore time-stamped itself, and that stamp renewed (rule "A window of time and its renewal"): the record of the
+pulse is the data, and the renewal shows that it existed while its signature could not be forged. Not measured: when
+RSA of 4096 bits can be broken; the registry holds a schedule, not a forecast.
+
+## Algorithms and sources of time (rule of version 0.6.0, registry `omega-registry/1`)
+
+`nucleo/registry.py` holds three closed lists, with a version name. A name that is not in a list is refused with a
+reason (`RegistryRefused`, `reason` one of `REASONS`), never read as another one, and the message does not repeat it.
+
+| List | Names in `omega-registry/1` | What the registry says of each |
+|---|---|---|
+| signature algorithms | `RS256` `RS384` `RS512` `PS256` `PS384` `PS512` `ES256` `ES384` `ES512` `Ed25519` `Ed448` (quantum-vulnerable); `ML-DSA-44` `ML-DSA-65` `ML-DSA-87` and the twelve `SLH-DSA-<SHA2 or SHAKE>-<128, 192 or 256><s or f>` (post-quantum); `MLDSA65-ECDSA-P256-SHA512` `MLDSA65-ECDSA-P384-SHA512` `MLDSA65-Ed25519-SHA512` `MLDSA87-ECDSA-P384-SHA512` (composite, RFC 10073) | its family; `signature_status(name, year)`: `acceptable`, `deprecated` or `disallowed`; `allowed_until(name)`: the last year it is not disallowed, or `None` |
+| hash functions | `sha256` `sha384` `sha512` `sha3_256` `sha3_384` `sha3_512` | the function of `hashlib` and the digest length. `md5` and `sha1`, in any spelling, are `weak_hash`; any other name `unknown_hash` |
+| sources of time | `twine/1.0` `nist-beacon/2.0` `drand` (`not_before`); `rfc3161` (`not_after`) | which bound a proof from it gives: a document that names a beacon value was not written before it; a document under a time-stamp was not written after it |
+
+The years. A quantum-vulnerable signature is `acceptable` to 2030, `deprecated` from 2031 to 2035 and `disallowed`
+from 2036: NIST IR 8547, "Transition to Post-Quantum Cryptography Standards" (final, October 2026,
+doi:10.6028/NIST.IR.8547, read on 2026-12-18; it obsoletes the draft of 2024-11-12), Table 2: ECDSA, EdDSA and RSA
+"Deprecated after 2030, Disallowed after 2035". ML-DSA (FIPS 204, 2024-08-13) and SLH-DSA (FIPS 205, 2024-08-13),
+Table 3 of the same report, have no end year. A composite signature of RFC 10073 (Proposed Standard, November 2026)
+has none either: it is valid only if both parts are, so forging it takes breaking both. These years are a schedule a
+public body has written, not a forecast of when an algorithm breaks; `disallowed` here means that this core does not
+count such a signature as a proof any more, unless a renewal covers it. The hash functions are those of Table 8 of
+the report with a collision strength of 128 bits or more; the registry gives them no end year, and
+`long_term_hash(name)` says which have 384 bits or more.
+
+Versions. An entry is never changed or removed. `DEFAULT.extended("<work>-registry/<n>", signatures=, hashes=,
+time_sources=)` gives a registry with a new version name that adds entries (a name already there, a weak hash, a hash
+`hashlib` does not have on every system, a digest under 32 bytes, an end year without the other, or a version name
+already used is `bad_extension`) and reads what was written under the versions it comes from (`reads(version)`). So a
+work adds a new beacon, a new time-stamp kind or a new algorithm without a change of this core, and a document names
+the registry it was written under. A change of a year (an algorithm found weak sooner) is a new version of this core,
+with its date and source.
+
+## A window of time and its renewal (rule of version 0.6.0, format `omega-renewal/1`)
+
+A window. A beacon value named in a document gives "not written before"; a time-stamp over the document gives "not
+written after". `time_window(not_before, not_after)` (seconds since 1970, UTC) returns the two and their distance;
+a lower bound above the upper one is `empty_window`: one of the two proofs is wrong and neither is believed.
+
+Renewal. A time-stamp is a signature, and its algorithms age. `nucleo/longterm.py` checks a list of time-stamps over
+the same data in which each one covers the data again and every earlier one, after the procedure of RFC 4998
+(Evidence Record Syntax, Proposed Standard, August 2007; read on 2026-12-18 on rfc-editor.org, not obsoleted or
+updated), section 5.2, always in its stronger form (the Hash-Tree Renewal: the data are hashed again, so a link may
+change the hash function), and its section 5.3, step 2 ("Each Archive Timestamp MUST be valid relative to the time
+of the following Archive Timestamp"). The container is JSON: this module does not read or write the ASN.1
+`EvidenceRecord` of RFC 4998, and a record of another tool is not read by it.
+
+The document is strict JSON, an object with exactly `format` (`"omega-renewal/1"`), `registry` (a version the
+registry in use reads) and `links`, a list of 1 to 64 objects with exactly `hash` (a hash of the registry), `kind` (a
+source of time whose role is `not_after`) and `token` (1 to 65 536 bytes in base64 with padding, the one text of
+those bytes). What link number k stamps:
+
+- k = 0: `H(data)`, as an ordinary time-stamp over the data does, so that a stamp a work already holds is link 0;
+- k > 0: `H("omega-renewal/1" || 0x00 || H(data) || H(L(token 0) || token 0 || ... || L(token k-1) || token k-1))`,
+  where `H` is the hash of link k and `L` the length of a token on 8 bytes, big-endian. Here `H` has 384 bits or
+  more (`sha384`, `sha512`, `sha3_384`, `sha3_512`; `Registry.long_term_hash`): ETSI TS 119 312 V2.1.1 (2026-06),
+  clause 5.2.2, "For hybrid digital signatures and long-term archiving (> 20 years): SHA-384, SHA-512, SHA3-384, and
+  SHA3-512 should be used". A renewal over a hash of 256 bits is refused (`hash`), when it is built and when it is read.
+
+`verify_renewal(text, digest_of, check_stamp, now)` takes from the caller the digests of the data
+(`digest_of(hash name)`), the time of the check (`now`; the module reads no clock) and the function that verifies one
+token: `check_stamp(kind, token, hash name, imprint)` returns the token's time and the registry names of every
+signature it rests on (the token's own and each certificate's up to the anchor), or `None`. The module does no
+cryptography but hashing, opens no file and starts no program. It refuses (`RenewalRefused`, `reason` one of
+`REASONS`, the message names a field or a position and never a value): a token that does not hold over its imprint
+(`bad_stamp`), an algorithm outside the registry (`algorithm`), a time before the one of the link before (`order`) or
+after `now` (`future`), a link whose algorithms were already disallowed in the year of the next link
+(`renewed_too_late`), a last link disallowed in the year of `now` (`expired`). It returns `not_after` (the time of the
+first token), `links`, `last_stamp`, `renew_by` (the last year in which a new link is still in time, or `None`) and
+`deprecated` (algorithms of the last link deprecated at `now`). `next_imprint` and `append_link` build the next link;
+they do not ask a time-stamp authority: the work does, with its own rule "A check by openssl".
+
+What it does not give: a proof that the authority's clock was right, a lower bound (that is the beacon), or any
+bound once a link was renewed too late. Measured on 2026-12-18 with RFC 3161 tokens made and verified by OpenSSL
+3.0.22 (`tests/test_longterm.py`, `RealTokens`): two links, the second over SHA-512, hold in 2035 and are `expired`
+in 2036, since the tokens of that test are RSA. No time-stamp authority with a post-quantum signature was used:
+none is in these tests.
 
 ## Isolation by CHSH (rule of version 0.4.0)
 
@@ -209,7 +295,7 @@ python3 nucleo_sync.py check <repo>                 # 0 identical, 1 modified/st
 `node_modules`; a folder it cannot list, or a linked folder with a manifest in it, is a refusal. The commit it prints is
 the one the manifest names: what it compares is the files. `copy` never writes through a link.
 
-The vendored folder holds the nine modules, LICENSE, NOTICE and `NUCLEO_MANIFEST.json`. The work marks it
+The vendored folder holds the eleven modules, LICENSE, NOTICE and `NUCLEO_MANIFEST.json`. The work marks it
 `<pkg>/_nucleo/** -text` in `.gitattributes`, so that every system checks out the bytes the manifest names.
 
 ## Tests
@@ -227,6 +313,9 @@ Where each function comes from and what changed: DIFFERENZE.md.
 
 - `nucleo/bell_beacon.py`, the rule "A Twine beacon": the records of a Twine beacon (CURBy) checked offline, and what
   a document that names a pulse can claim. Details: CHANGELOG.md.
+- `nucleo/registry.py`, the rule "Algorithms and sources of time": closed, versioned lists (`omega-registry/1`) with
+  the years of NIST IR 8547 (October 2026); `nucleo/longterm.py`, the rule "A window of time and its renewal"
+  (`omega-renewal/1`): a lower and an upper bound in time, and the renewal of the upper one after RFC 4998.
 
 ## 0.5.0 (dated 2026-12-17, the day of its last changes; released when the tag `v0.5.0` has its GitHub release)
 

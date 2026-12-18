@@ -207,3 +207,51 @@ c'è `signalling`, un limite di Azuma-Hoeffding sui marginali, al posto di `|z| 
 Lavoro altrui sull'idea (nessun codice preso): Merlet Echavarria, SSRN 7634239 (20/10/2026), Zenodo 23425005 (CC BY 4.0,
 letto il 13/12: agenti simulati in NumPy, test binomiale esatto); Gallus, Blasiak, Pothos, Entropy 24 (2022) 364;
 Tabia et al., arXiv:2503.18949. Citati nel README.
+
+## Beacon Twine — `nucleo/bell_beacon.py` (0.6.0, 18/12/2026)
+
+Nuovo: nessun lavoro aveva un lettore di Twine. cryptovalid (`cryptovalid_beacon.py`, SPEC §19) legge il beacon NIST 2.0
+e, sul ramo `drand-20261211`, drand; CURBy era escluso. Fonti lette e non copiate: twine-rs 648c132 (MIT) e
+documentation 1fe6af5 (GPL-3.0). **Diverso da twine-rs, per scelta:** twine-rs prende l'algoritmo di firma che la chiave
+dichiara; qui la lista è chiusa (solo RS256, RSA di almeno 2048 bit, esponente 65537), e ogni livello ha le chiavi
+chiuse. **Uguale:** un CID due volte in `links` è ammesso (l'impulso 84000 di CURBy-Q lo ha). **18/12, secondo giro:**
+`not_before` restituisce anche `signature_algorithm` e `time_source`, nomi del registro; `CURBY_STOPPED` dice quali
+catene sono ferme (CURBy-Q e NIST-bell-experiment dal 22/08/2025, CURBy-Timestamp dall'08/07/2024). I record di CURBy
+non sono nel repository: nessuna licenza sui dati è stata trovata; ci sono solo i CID e gli sha256.
+
+## Registro di algoritmi e fonti di tempo — `nucleo/registry.py` (0.6.0, 18/12/2026)
+
+Nuovo come modulo. Prima, ogni lavoro aveva la sua lista: `SIGNER_DIGESTS` in `nucleo/openssl.py` (digest ammessi
+per la firma di una marca), `HASHES` in `bell_beacon.py`, `LUNGHEZZA_FIRMA` in pq-scitt, `ALGORITHMS` in
+`cryptovalid_composite.py`, `_SUPPORTED_HASH` in omega-evidence `preservation.py`. Nessuna aveva una data di fine.
+**Cosa aggiunge:** una lista chiusa con nome di versione; per ogni firma gli anni di NIST IR 8547 (definitivo, ottobre
+2026, Tabella 2: deprecata dopo il 2030, vietata dopo il 2035); `extended`, che aggiunge voci sotto un nome nuovo e non
+ne cambia mai una. **Cosa non fa:** non sostituisce quelle liste nei lavori (lo farà ogni lavoro quando copia la 0.6.0);
+non dà anni di fine agli hash; non contiene `SHA-224`, `SHA3-224` e gli algoritmi che nessun lavoro usa (FN-DSA, LMS,
+XMSS, le composite con RSA): si aggiungono con `extended` o in una versione nuova.
+**Lettura dichiarata:** «vietata» qui vuol dire che il nucleo non conta più quella firma come prova se un rinnovo non
+la copre; gli anni sono un calendario di un ente pubblico, non una previsione di quando un algoritmo cade.
+
+## Finestra di tempo e rinnovo — `nucleo/longterm.py` (0.6.0, 18/12/2026)
+
+Fonte dell'idea nei lavori dello stesso autore: omega-evidence `omega_evidence/preservation.py` (Apache-2.0; letto il
+18/12 nel checkout locale, non copiato), che ha già un rinnovo «in semantica RFC 4998» con un suo formato
+(`omega_evidence_record`), l'albero di Merkle su più pacchetti, la chiamata alla TSA e i due modi di rinnovo.
+**Uguale:** non è il formato ASN.1 di RFC 4998; ogni marca vale rispetto al tempo della successiva (RFC 4998 §5.3,
+passo 2).
+**Diverso:**
+- un solo modo di rinnovo, il più forte (i dati si ri-hashano sempre: §5.2, «Hash-Tree Renewal»); il rinnovo della
+  sola marca non c'è;
+- un solo oggetto di dati, senza albero: chi ne ha molti dà l'impronta del suo albero;
+- nessuna rete, nessun file, nessun orologio, nessuna crittografia oltre agli hash: la marca la verifica chi chiama
+  (con la regola «A check by openssl»), e dice su quali algoritmi poggia;
+- gli anni del registro: un anello rinnovato dopo che un suo algoritmo era vietato è `renewed_too_late`, l'ultimo
+  anello vietato all'anno della verifica è `expired`. omega-evidence ha `renewal_due(record, weak_algs)`, con la lista
+  data da chi chiama;
+- un rinnovo usa un hash di almeno 384 bit (ETSI TS 119 312 V2.1.1, §5.2.2); il primo anello può essere la marca
+  SHA-256 che un lavoro ha già;
+- formato JSON chiuso a ogni livello, base64 canonico, al più 64 anelli e 65 536 byte per marca.
+**Non fatto, con motivo (18/12/2026):** lettura e scrittura dell'`EvidenceRecord` ASN.1 di RFC 4998 (serve a
+scambiare prove con un servizio di conservazione qualificato; nessun lavoro lo fa oggi, e un lettore ASN.1 completo
+è un lavoro a sé); una marca con firma post-quantistica (nessuna TSA usata nei test ne emette); la sostituzione di
+`preservation.py` con questo modulo in omega-evidence (si fa quando la 0.6.0 è rilasciata, regola del nucleo).

@@ -21,6 +21,34 @@
       "ref": "twine-protocol/documentation@main",
       "pinned": "1fe6af56b2703f8fe08f5997322324de696b85ad",
       "why": "Twine 1.0 data structures and time ordering, rule \"A Twine beacon\""
+    },
+    {
+      "id": "curby-q-head",
+      "kind": "url-sha256",
+      "ref": "https://random.colorado.edu/api/chains/bafyriqhijw5soalbtppuwwjbskfiriqy6swa5qd5trgbzx4nypnu7mp7iyhx7m2iin2nxnglmngvjgirzb7bvlisxq3uygoik7ozbybxnftiw/pulses/latest",
+      "pinned": "23d8fea17aa3bcbd9cc72c45df8a752ae95c213307b5974f5ed22b7da89ebb4a",
+      "why": "the last pulse of CURBy-Q (index 84647, 2025-08-22): a new one means the Bell-test chain runs again"
+    },
+    {
+      "id": "nist-ir-8547",
+      "kind": "url-sha256",
+      "ref": "https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf",
+      "pinned": "3049cdfdd7c20417cf588a3d55ace6e8813982d1499502b7ef69e9593b2dc280",
+      "why": "the years of nucleo/registry.py (Table 2: deprecated after 2030, disallowed after 2035)"
+    },
+    {
+      "id": "rfc-4998-status",
+      "kind": "url-sha256",
+      "ref": "https://www.rfc-editor.org/rfc/rfc4998.json",
+      "pinned": "5e3336cb0ab0811ffcb2696c70dca8ac938f7c414da46afe43d10db834a85ffd",
+      "why": "nucleo/longterm.py follows sections 5.2 and 5.3: obsoleted_by and updated_by are empty"
+    },
+    {
+      "id": "rfc-10073-status",
+      "kind": "url-sha256",
+      "ref": "https://www.rfc-editor.org/rfc/rfc10073.json",
+      "pinned": "10b25531ea3bb7acac910959379ba7634db009a5cfec8ff4ae45e42c24339928",
+      "why": "the composite names of nucleo/registry.py"
     }
   ]
 }

@@ -16,6 +16,22 @@
   program, reads no environment variable, imports no network module. 24 mutants of the new lines: 23 fail a test;
   one (the range check of an integer in `dag_cbor` removed) changes no answer, since `_head` refuses the same integers.
 
+- `nucleo/registry.py`: `DEFAULT` (`omega-registry/1`), `Registry` (`signature_status`, `allowed_until`, `family`,
+  `hash_function`, `long_term_hash`, `time_source_role`, `reads`, `extended`), `RegistryRefused`; rule "Algorithms and
+  sources of time" in README.md. The years are those of NIST IR 8547 (final, October 2026), Table 2; an extension adds
+  entries under a new version name and never changes one.
+- `nucleo/longterm.py`: `time_window`, `verify_renewal`, `next_imprint`, `append_link`, `digest_of_bytes`,
+  `RenewalRefused`; rule "A window of time and its renewal" in README.md, format `omega-renewal/1`, after RFC 4998
+  sections 5.2 and 5.3 (not its ASN.1). Standard library only; no clock, file, program or network. Measured on
+  2026-12-18 with RFC 3161 tokens made and verified by OpenSSL 3.0.22: two links hold in 2035 and are `expired` in
+  2036 (the tokens are RSA).
+- `nucleo/bell_beacon.py`: `not_before` also returns `signature_algorithm` (`RS256`) and `time_source` (`twine/1.0`),
+  names of the registry; `CURBY_STOPPED`, the chains without new pulses on 2026-12-18.
+- `SOURCES.json`: the last pulse of CURBy-Q (sha256 of the answer), NIST IR 8547, the status of RFC 4998 and of
+  RFC 10073.
+- Tests: tests/test_registry.py, tests/test_longterm.py; the census of tests/test_secrets.py names the two modules
+  (no file, program, environment variable, network module or clock).
+
 ## 0.5.0 — 2026-12-17
 
 - Security, `nucleo/openssl.py`: `weak_token_signature(reply)`, `SIGNER_DIGESTS` and `WEAK_DIGESTS`, rule 5 of "A check
