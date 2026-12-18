@@ -26,6 +26,9 @@ are in their public repositories, reachable by hash, on branches that are not th
 - nucleo/isolation.py (0.4.0): written here, after a prototype by the same author and OMEGA core/bell_leak_test.py
                       (same author, private); no code of others. The works of others on the idea are cited in
                       README.md, "Isolation by CHSH", and in DIFFERENZE.md.
+- nucleo/bell_beacon.py (0.6.0): written here; the format is the one of Twine 1.0 as twine-protocol/twine-rs (MIT,
+                      commit 648c132) and twine-protocol/documentation (GPL-3.0, commit 1fe6af5) describe it, read
+                      and not copied. Twine and CURBy: University of Colorado Boulder and NIST (J. Palfree et al.).
 - tests/test_vectors_rfc8785.py reads the vectors of RFC 8785 (A. Rundgren, B. Jordan, S. Erdtman, 2020, IETF Trust)
                       at test time from the official text named by NUCLEO_RFC8785; no vector, table or sample of the
                       RFC is kept in this repository: the test finds them by three short phrases of that text, and

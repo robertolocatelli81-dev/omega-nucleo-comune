@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.0 — in preparation
+
+- `nucleo/bell_beacon.py`: `verify_strand`, `verify_tixel`, `verify_run`, `not_before`, `parse_cid`, `dag_cbor`,
+  `from_dag_json`, `BeaconRefused`, `REASONS`, `HASHES`, `CURBY_CHAINS`; rule "A Twine beacon" in README.md. Standard
+  library only (RSA verified with `pow`). Measured on 2026-12-18 on records of https://random.colorado.edu/api: the
+  chain records of CURBy-Q, CURBy-RNG and NIST-bell-experiment and 9 pulses (CURBy-Q 84644-84647 as a run, 84000,
+  70000, 40000; the last pulse of CURBy-RNG and of NIST-bell-experiment) pass; the same RSA signature of pulse 84646
+  checked by `openssl dgst -sha256 -verify` (OpenSSL 3.0.22): Verified OK, and Verification failure with one bit of it
+  changed. Eight changes of those records refused (a byte of the timestamp; the same with the CID made again; the
+  signature; a pulse left out; two swapped; another chain pinned; a pulse of another chain; a key field added).
+- Tests: tests/test_bell_beacon.py (18 tests; records made and signed in the test with a key made in the test; every
+  change of a closed level made again with its CID and signature; up to 1 200 generated changes and cuts of the text;
+  RealRecords with NUCLEO_TWINE_VECTORS); tests/test_secrets.py, the census: bell_beacon opens no file, starts no
+  program, reads no environment variable, imports no network module. 24 mutants of the new lines: 23 fail a test;
+  one (the range check of an integer in `dag_cbor` removed) changes no answer, since `_head` refuses the same integers.
+
 ## 0.5.0 — 2026-12-17
 
 - Security, `nucleo/openssl.py`: `weak_token_signature(reply)`, `SIGNER_DIGESTS` and `WEAK_DIGESTS`, rule 5 of "A check

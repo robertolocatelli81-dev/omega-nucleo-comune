@@ -4,7 +4,7 @@ The common core of Roberto Locatelli's works. The works stay separate; the core 
 copies it into each of them (vendoring), with a manifest of sha256 digests: every work stays installable alone, with
 no new dependency, and its CI tells a copy that was changed or left behind.
 
-Version 0.5.0. Standard library only, Python >= 3.9, Linux, macOS and Windows. Licence Apache-2.0 (LICENSE, NOTICE).
+Version 0.6.0 (in preparation). Standard library only, Python >= 3.9, Linux, macOS and Windows. Licence Apache-2.0 (LICENSE, NOTICE).
 
 | Module | Functions |
 |---|---|
@@ -14,7 +14,51 @@ Version 0.5.0. Standard library only, Python >= 3.9, Linux, macOS and Windows. L
 | `nucleo/openssl.py` | `run_openssl(args, env=, timeout=)`: openssl's answer, or `NotRun`; `anchors_above(...)`; `CHAIN`: the options of a chain check; `weak_token_signature(reply)`, `SIGNER_DIGESTS` (0.5.0). Rule "A check by openssl" below |
 | `nucleo/mldsa.py` | `mldsa_private_class(level)`: the private key class of `cryptography` for ML-DSA-44, -65 or -87 when the ALGORITHM is there, else None: the module `mldsa` can be there without it (the Linux wheel of 47.0.0) |
 | `nucleo/isolation.py` | `run_isolation_test(argv_a, argv_b, env=, rounds=2000, wrapper_a=, wrapper_b=)`, `play(ask_a, ask_b)`, `chsh_statistic(records)`: do two parties pass information while they answer? Rule "Isolation by CHSH" below |
+| `nucleo/bell_beacon.py` | `verify_strand(text, pinned=)`, `verify_tixel(text, strand)`, `verify_run(strand, texts)`, `not_before(...)`, `CURBY_CHAINS` (0.6.0): offline check of the records of a Twine beacon such as CURBy. Rule "A Twine beacon" below |
 | `nucleo/canonical.py` | `canonical_json_sorted_ascii` (the form of the current formats, NaN refused) and `canonical_json_jcs` (RFC 8785) |
+
+## A Twine beacon (rule of version 0.6.0)
+
+`nucleo/bell_beacon.py` checks, offline, records of a beacon that publishes in Twine 1.0, the format of the CU
+Randomness Beacon (CURBy, University of Colorado Boulder and NIST, https://random.colorado.edu): a chain record
+(strand) and its pulses (tixels), each as the JSON text the beacon's HTTP API serves (`{"cid": ..., "data": {"content":
+..., "signature": ...}}`, DAG-JSON). The network is only for saving them; the check reads saved files.
+
+What is checked: the CID is the SHA3-512 (or another hash of `HASHES`) of the DAG-CBOR bytes of `data`; the signature is
+a compact JWS (RFC 7515 §3.1) whose header is `{"alg":"RS256"}` and nothing else, whose payload is the multihash of the
+DAG-CBOR bytes of `content`, signed with RSASSA-PKCS1-v1_5 SHA-256 (RFC 8017 §8.2.2, the whole encoded block compared)
+by the key of the chain record, RSA of 2048 bits or more, exponent 65537; a pulse names its chain; a run of pulses goes
+index by index with `links[0]` = the CID of the pulse before. `pinned`, a chain CID, binds the key: the CID of a chain
+record is a hash of its content, key included. `CURBY_CHAINS` holds the CIDs of CURBy's chains read on 2026-12-18.
+
+What it gives: a document that names the CID of a pulse was written after that pulse existed (a hash cannot be known
+before its data; Twine documentation, "Time Ordering"): `not_before` returns the chain, the index, the CID and the
+timestamp the beacon wrote, signed by the beacon and not proven by the check.
+
+What it does not check: the Bell test behind a round of CURBy-Q (the payload is read as opaque data), whether the beacon
+still runs, the keys' custody. Read on 2026-12-18: the chains CURBy-Q (device-independent randomness from the Bell
+test) and NIST-bell-experiment have their last pulse on 2025-08-22 (CURBy-Q index 84647, round 28298); CURBy-RNG, a
+modified NIST beacon protocol without the Bell test, publishes every minute. The Bell test and its certification are
+described in G. A. Kavuri et al., "Traceable random numbers from a non-local quantum advantage", Nature 642, 916-921
+(2025), doi:10.1038/s41586-025-09054-3 (arXiv:2411.05247).
+
+Closed: what the rule does not allow is `BeaconRefused` with `reason` one of `REASONS`, and the message names the
+field, never a value. The JSON text is read by `json_loads_strict` (duplicate names refused). The keys of each level are
+a closed list (the record, `data`, a chain's `content` and `key`, a pulse's `content`, a mixin), as in twine-rs
+(`deny_unknown_fields`); the payload is open, as in Twine, and covered by the hash. In DAG-JSON an object with the name
+`/` is a CID (`{"/": "b..."}`), bytes (`{"/": {"bytes": ...}}`, base64 without padding, one text for each value) or
+refused. A CID is version 1, DAG-CBOR, base32 lower case without padding, varints in their shortest form, a hash of
+`HASHES` (SHA2-256, SHA2-512, SHA3-256, SHA3-512) with its full length, and nothing after it. Any other `alg`
+(`none`, HMAC, EC) is refused: twine-rs takes the algorithm the key names, this rule a closed list. One CID twice in
+`links` is allowed (the skip list of CURBy-Q has it, pulse 84000). Integers outside [-2^64, 2^64-1] and floats that
+are not finite are refused before any hash.
+
+Sources, read on 2026-12-18: twine-protocol/documentation commit 1fe6af5 (GPL-3.0; read, not copied),
+twine-protocol/twine-rs commit 648c132 (MIT; twine_lib v1 schemas, crypto/jws.rs, crypto/hash.rs; read, not copied),
+the records of the live API. Terms: the NIST release of 2025-06-11 (updated 2025-06-23) calls CURBy "a free public
+service" "for anyone to use"; no licence on the records was found on the beacon's site or in its repositories: the
+tests here make their own records with their own key, and the records of CURBy are read from a folder outside the
+repository (`NUCLEO_TWINE_VECTORS`), checked against the sha256 of the files read on 2026-12-18.
 
 ## Isolation by CHSH (rule of version 0.4.0)
 
@@ -165,7 +209,7 @@ python3 nucleo_sync.py check <repo>                 # 0 identical, 1 modified/st
 `node_modules`; a folder it cannot list, or a linked folder with a manifest in it, is a refusal. The commit it prints is
 the one the manifest names: what it compares is the files. `copy` never writes through a link.
 
-The vendored folder holds the eight modules, LICENSE, NOTICE and `NUCLEO_MANIFEST.json`. The work marks it
+The vendored folder holds the nine modules, LICENSE, NOTICE and `NUCLEO_MANIFEST.json`. The work marks it
 `<pkg>/_nucleo/** -text` in `.gitattributes`, so that every system checks out the bytes the manifest names.
 
 ## Tests
@@ -178,6 +222,11 @@ python3 -m unittest discover -s tests -v
 checks its sha256); its vectors are not kept here (DIFFERENZE.md, section «Vettori di RFC 8785»).
 
 Where each function comes from and what changed: DIFFERENZE.md.
+
+## 0.6.0 (in preparation)
+
+- `nucleo/bell_beacon.py`, the rule "A Twine beacon": the records of a Twine beacon (CURBy) checked offline, and what
+  a document that names a pulse can claim. Details: CHANGELOG.md.
 
 ## 0.5.0 (dated 2026-12-17, the day of its last changes; released when the tag `v0.5.0` has its GitHub release)
 

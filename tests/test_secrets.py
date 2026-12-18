@@ -318,8 +318,11 @@ class TheCoreSaysNothingElse(unittest.TestCase):
 
     def test_census(self):
         src = self.source()
-        self.assertEqual(sorted(src), ["__init__.py", "canonical.py", "files.py", "isolation.py", "jsonio.py", "mldsa.py",
-                                       "openssl.py", "programs.py"])
+        self.assertEqual(sorted(src), ["__init__.py", "bell_beacon.py", "canonical.py", "files.py", "isolation.py",
+                                       "jsonio.py", "mldsa.py", "openssl.py", "programs.py"])
+        # 0.6.0: bell_beacon reads the texts it is given, opens nothing, starts nothing; a refusal names a field or
+        # a position, never a value (tests/test_bell_beacon.py, Generated)
+        self.assertIsNone(re.search(r"\bopen\(|subprocess|environ|import (socket|urllib|http)", src["bell_beacon.py"]))
         every = "\n".join(src.values())
         self.assertEqual(set(re.findall(r"""environ(?:\.get\(|\[)\s*["'](\w+)["']""", every)),
                          {"PATH", "PATHEXT", "SystemRoot"})
