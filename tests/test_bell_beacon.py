@@ -243,7 +243,8 @@ class OneTextForEachValue(unittest.TestCase):
         self.assertEqual(base64.b32decode(other[1:].upper() + "==="), good.raw)   # the same bytes ...
         for name, value, reason in (("bits left over set", other, "bad_cid"),          # ... a second text
                                     ("varint cut", b32(bytes([1, 0x71, 0x94])), "bad_cid"),
-                                    ("varint of ten bytes", b32(bytes([1, 0x71]) + b"\x81" * 9 + b"\x01"), "bad_cid"),
+                                    ("varint of ten bytes", b32(bytes([1, 0x71]) + b"\x81" * 9 + b"\x01\x20" + bytes(32)),
+                                     "bad_cid"),
                                     ("varint of nine bytes", b32(bytes([1, 0x71]) + b"\x81" * 8 + b"\x01\x40"),
                                      "hash_not_allowed"),
                                     ("0x80 0x00", b32(bytes([1, 0x71, 0x80, 0x00, 0x16])), "bad_cid"),
