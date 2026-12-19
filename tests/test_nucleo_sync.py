@@ -503,5 +503,27 @@ class EndToEnd(_Tmp):
         self.assertIn("(manifest: commit %s)" % self.git("rev-parse", "HEAD").strip(), out)
 
 
+
+class PutClosesItsDescriptor(unittest.TestCase):
+    def test_a_file_object_that_cannot_be_made_closes_the_descriptor(self):
+        """os.fdopen raising in _put: the descriptor is closed (on Windows an open file cannot be removed) and the
+        temporary file is removed; the error goes to the caller."""
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            made = []
+            real = S.create_exclusive
+
+            def record(*a, **k):
+                fd, tmp = real(*a, **k)
+                made.append(fd)
+                return fd, tmp
+            with mock.patch.object(S, "create_exclusive", record), mock.patch("os.fdopen", side_effect=OSError("no")):
+                with self.assertRaises(OSError):
+                    S._put(d, "x.py", b"data")
+            self.assertEqual(len(made), 1)
+            with self.assertRaises(OSError):
+                os.fstat(made[0])            # closed
+            self.assertEqual(os.listdir(d), [])
+
 if __name__ == "__main__":
     unittest.main()

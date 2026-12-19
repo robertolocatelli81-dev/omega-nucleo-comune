@@ -307,6 +307,9 @@ python3 -m unittest discover -s tests -v
 `tests/test_vectors_rfc8785.py` runs when `NUCLEO_RFC8785` names the official `rfc8785.txt` (the CI downloads it and
 checks its sha256); its vectors are not kept here (DIFFERENZE.md, section «Vettori di RFC 8785»).
 
+`python3 tools/check_programs.py <folder>` finds a program started by its name (CWE-426/427) where ruff S607 does not
+look; the CI runs it on the core, and a work can run it from a clone of this repository on its own code.
+
 Where each function comes from and what changed: DIFFERENZE.md.
 
 ## 0.6.0 (in preparation)

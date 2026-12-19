@@ -224,7 +224,12 @@ def _put(folder: str, name: str, data: bytes) -> None:
     already at the name is replaced, never written through."""
     fd, tmp = create_exclusive(folder, ".nucleo-", ".tmp", 0o666)
     try:
-        with os.fdopen(fd, "wb") as f:
+        try:
+            f = os.fdopen(fd, "wb")
+        except BaseException:
+            os.close(fd)                 # still open, Windows would not remove the file below
+            raise
+        with f:
             f.write(data)
         os.replace(tmp, os.path.join(folder, name))
     except BaseException:

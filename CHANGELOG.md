@@ -2,6 +2,13 @@
 
 ## 0.6.0 — in preparation
 
+- `nucleo_sync.py`: `_put` closes the descriptor when `os.fdopen` raises, before removing the temporary file (on
+  Windows a file still open cannot be removed). Test: tests/test_nucleo_sync.py, `PutClosesItsDescriptor`.
+- `tools/check_programs.py`, run by the CI: a program started by its name in the forms ruff S607 does not see (a name
+  held in a constant, the first word of a command string, a `shutil.which` whose answer is not checked to be
+  absolute); ruff S607 itself is no longer ignored outside tests/ (ruff.toml). A work runs the tool from a clone of
+  this repository on its own code. Test: tests/test_check_programs.py.
+
 - `nucleo/bell_beacon.py`: `verify_strand`, `verify_tixel`, `verify_run`, `not_before`, `parse_cid`, `dag_cbor`,
   `from_dag_json`, `BeaconRefused`, `REASONS`, `HASHES`, `CURBY_CHAINS`; rule "A Twine beacon" in README.md. Standard
   library only (RSA verified with `pow`). Measured on 2026-12-18 on records of https://random.colorado.edu/api: the

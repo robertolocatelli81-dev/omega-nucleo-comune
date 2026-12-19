@@ -98,6 +98,8 @@ jobs:
       - run: ruff check .
       - name: Governance (SPDX on every .py file, no test after unittest.main)
         run: python tools/check_tests_before_main.py .
+      - name: Programs by full path (CWE-426/427, the forms ruff S607 does not see)
+        run: python tools/check_programs.py nucleo nucleo_sync.py fonti.py tools
       - name: The core of this commit copies and checks itself
         run: |
           mkdir -p "$RUNNER_TEMP/work/pkg"
