@@ -2,6 +2,9 @@
 
 ## 0.6.0 — in preparation
 
+- `nucleo/files.py`: `create_private` and `private_tmpdir` on Windows raise OSError, as `_set_dacl` promises, when
+  whoami.exe does not answer within its 60 s (subprocess.TimeoutExpired, not an OSError, came out until now); the file
+  or folder is still removed. Test: tests/test_files.py, `WhoamiThatDoesNotAnswer` (both tests fail on a68f3d2).
 - `nucleo_sync.py`: `_put` closes the descriptor when `os.fdopen` raises, before removing the temporary file (on
   Windows a file still open cannot be removed). Test: tests/test_nucleo_sync.py, `PutClosesItsDescriptor`.
 - `tools/check_programs.py`, run by the CI: a program started by its name in the forms ruff S607 does not see (a name

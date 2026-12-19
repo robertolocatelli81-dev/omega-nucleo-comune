@@ -395,5 +395,31 @@ class ColonOnWindowsAndDefaultBase(unittest.TestCase):
         self.assertTrue(os.path.isdir(path))
 
 
+class WhoamiThatDoesNotAnswer(unittest.TestCase):
+    """_set_dacl promises OSError when the access list cannot be set. whoami.exe past its 60 s raised
+    subprocess.TimeoutExpired, which is not an OSError: a caller that handles OSError did not see it. Positive control,
+    measured on 2026-12-19: on a68f3d2 both tests fail (TimeoutExpired comes out)."""
+
+    def test_timeout_is_an_oserror(self):
+        import subprocess
+        late = subprocess.TimeoutExpired(["whoami.exe"], 60)
+        with mock.patch.object(subprocess, "run", side_effect=late):
+            with self.assertRaises(OSError) as e:
+                files._set_dacl("x", "D:P(A;;FA;;;%s)")
+        self.assertIn("whoami", str(e.exception))
+        self.assertIs(e.exception.__cause__, late)
+
+    def test_create_private_removes_the_file(self):
+        import ctypes.wintypes  # noqa: F401  imported before os.name is "nt", or ctypes looks for Windows' FormatError
+        import subprocess
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        late = subprocess.TimeoutExpired(["whoami.exe"], 60)
+        with mock.patch.object(subprocess, "run", side_effect=late), mock.patch.object(os, "name", "nt"):
+            with self.assertRaises(OSError):
+                create_private(d, "k")
+        self.assertEqual(os.listdir(d), [])
+
+
 if __name__ == "__main__":
     unittest.main()

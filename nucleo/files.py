@@ -55,8 +55,11 @@ def _set_dacl(path: str, sddl: str) -> None:
     import subprocess
     from ctypes import wintypes
     sysdir = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32")
-    who = subprocess.run([os.path.join(sysdir, "whoami.exe"), "/user", "/fo", "csv", "/nh"], capture_output=True,
-                         timeout=60)
+    try:
+        who = subprocess.run([os.path.join(sysdir, "whoami.exe"), "/user", "/fo", "csv", "/nh"], capture_output=True,
+                             timeout=60)
+    except subprocess.TimeoutExpired as e:   # not an OSError: the promise above would not hold
+        raise OSError("cannot read the SID of this user (whoami did not answer in 60 s)") from e
     sid = re.findall(rb'"(S-1-[0-9-]+)"', who.stdout)
     if who.returncode != 0 or len(sid) != 1:
         raise OSError("cannot read the SID of this user (whoami exit %d)" % who.returncode)
