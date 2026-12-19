@@ -4,7 +4,7 @@ The common core of Roberto Locatelli's works. The works stay separate; the core 
 copies it into each of them (vendoring), with a manifest of sha256 digests: every work stays installable alone, with
 no new dependency, and its CI tells a copy that was changed or left behind.
 
-Version 0.6.0 (in preparation). Standard library only, Python >= 3.9, Linux, macOS and Windows. Licence Apache-2.0 (LICENSE, NOTICE).
+Version 0.6.0. Standard library only, Python >= 3.9, Linux, macOS and Windows. Licence Apache-2.0 (LICENSE, NOTICE).
 
 | Module | Functions |
 |---|---|
@@ -30,7 +30,8 @@ What is checked: the CID is the SHA3-512 (or another hash of `HASHES`) of the DA
 a compact JWS (RFC 7515 §3.1) whose header is `{"alg":"RS256"}` and nothing else, whose payload is the multihash of the
 DAG-CBOR bytes of `content`, signed with RSASSA-PKCS1-v1_5 SHA-256 (RFC 8017 §8.2.2, the whole encoded block compared)
 by the key of the chain record, RSA of 2048 bits or more, exponent 65537; a pulse names its chain; a run of pulses goes
-index by index with `links[0]` = the CID of the pulse before. `pinned`, a chain CID, binds the key: the CID of a chain
+index by index with `links[0]` = the CID of the pulse before. `pinned`, a chain CID, binds the key (`not_before`
+refuses to answer without it, `not_pinned`): the CID of a chain
 record is a hash of its content, key included. `CURBY_CHAINS` holds the CIDs of CURBy's chains read on 2026-12-18.
 
 What it gives: a document that names the CID of a pulse was written after that pulse existed (a hash cannot be known
@@ -54,7 +55,8 @@ a closed list (the record, `data`, a chain's `content` and `key`, a pulse's `con
 refused. A CID is version 1, DAG-CBOR, base32 lower case without padding, varints in their shortest form, a hash of
 `HASHES` (SHA2-256, SHA2-512, SHA3-256, SHA3-512) with its full length, and nothing after it. Any other `alg`
 (`none`, HMAC, EC) is refused: twine-rs takes the algorithm the key names, this rule a closed list. One CID twice in
-`links` is allowed (the skip list of CURBy-Q has it, pulse 84000). Integers outside [-2^64, 2^64-1] and floats that
+`links` is allowed (the skip list of CURBy-Q has it, pulse 84000). `links_radix` is 0 or 2 to 256 (twine-rs refuses
+1). Integers outside [-2^64, 2^64-1] and floats that
 are not finite are refused before any hash.
 
 Sources, read on 2026-12-18: twine-protocol/documentation commit 1fe6af5 (GPL-3.0; read, not copied),
@@ -84,7 +86,7 @@ reason (`RegistryRefused`, `reason` one of `REASONS`), never read as another one
 
 The years. A quantum-vulnerable signature is `acceptable` to 2030, `deprecated` from 2031 to 2035 and `disallowed`
 from 2036: NIST IR 8547, "Transition to Post-Quantum Cryptography Standards" (final, October 2026,
-doi:10.6028/NIST.IR.8547, read on 2026-12-18; it obsoletes the draft of 2024-11-12), Table 2: ECDSA, EdDSA and RSA
+doi:10.6028/NIST.IR.8547, read on 2026-12-18; its initial public draft is of 2024-11-12), Table 2: ECDSA, EdDSA and RSA
 "Deprecated after 2030, Disallowed after 2035". ML-DSA (FIPS 204, 2024-08-13) and SLH-DSA (FIPS 205, 2024-08-13),
 Table 3 of the same report, have no end year. A composite signature of RFC 10073 (Proposed Standard, November 2026)
 has none either: it is valid only if both parts are, so forging it takes breaking both. These years are a schedule a
@@ -95,7 +97,7 @@ the report with a collision strength of 128 bits or more; the registry gives the
 
 Versions. An entry is never changed or removed. `DEFAULT.extended("<work>-registry/<n>", signatures=, hashes=,
 time_sources=)` gives a registry with a new version name that adds entries (a name already there, a weak hash, a hash
-`hashlib` does not have on every system, a digest under 32 bytes, an end year without the other, or a version name
+`hashlib` does not have on every system, a digest under 32 bytes, a year of deprecation without a year of disallowance, or a version name
 already used is `bad_extension`) and reads what was written under the versions it comes from (`reads(version)`). So a
 work adds a new beacon, a new time-stamp kind or a new algorithm without a change of this core, and a document names
 the registry it was written under. A change of a year (an algorithm found weak sooner) is a new version of this core,
@@ -307,12 +309,13 @@ python3 -m unittest discover -s tests -v
 `tests/test_vectors_rfc8785.py` runs when `NUCLEO_RFC8785` names the official `rfc8785.txt` (the CI downloads it and
 checks its sha256); its vectors are not kept here (DIFFERENZE.md, section «Vettori di RFC 8785»).
 
-`python3 tools/check_programs.py <folder>` finds a program started by its name (CWE-426/427) where ruff S607 does not
-look; the CI runs it on the core, and a work can run it from a clone of this repository on its own code.
+`python3 tools/check_programs.py <folder>` finds a program started by its name (CWE-426/427) in the forms ruff S607 does not
+look at and that its docstring lists (also through an alias of `subprocess` or `os`; not a name an f-string takes
+from a field, nor a relative path); the CI runs it on the core, and a work can run it from a clone of this repository on its own code.
 
 Where each function comes from and what changed: DIFFERENZE.md.
 
-## 0.6.0 (in preparation)
+## 0.6.0 (dated 2026-12-19, the day of its last changes; released when the tag `v0.6.0` has its GitHub release)
 
 - `nucleo/bell_beacon.py`, the rule "A Twine beacon": the records of a Twine beacon (CURBy) checked offline, and what
   a document that names a pulse can claim. Details: CHANGELOG.md.
