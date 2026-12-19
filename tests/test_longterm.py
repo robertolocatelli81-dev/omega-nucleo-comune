@@ -388,10 +388,10 @@ class Years(unittest.TestCase):
     def test_the_year_of_every_kind_of_day(self):
         import time
         days = [0, 59, 60, 365, 789, 11016, 11017, 47541, 47542, 383400, L.MAX_TIME // 86400]
-        days += [calendar.timegm((y, m, d, 0, 0, 0)) // 86400 for y in (1972, 2000, 2035, 2036, 2100, 2400, 3000,
-                                                                        3001, 9999) for m, d in ((1, 1), (2, 28),
-                                                                                                 (2, 28), (3, 1),
-                                                                                                 (12, 31))]
+        for y in range(1970, 10000):        # the days around the turn of each year and each February
+            for m, d in ((1, 1), (2, 28), (2, 29), (3, 1), (12, 31)):
+                if (m, d) != (2, 29) or calendar.isleap(y):
+                    days.append(calendar.timegm((y, m, d, 0, 0, 0)) // 86400)
         rnd = random.Random(8)
         days += [rnd.randrange(0, L.MAX_TIME // 86400 + 1) for _ in range(5000)]
         for day in days:
