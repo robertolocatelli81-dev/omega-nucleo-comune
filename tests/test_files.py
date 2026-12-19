@@ -116,6 +116,20 @@ class WhatStandsAtTheName(unittest.TestCase):
                 os.close(fd)
                 self.assertEqual(sorted(os.listdir(d)), ["x-" + "00" * 8, "y-" + "00" * 8])
 
+    def test_each_call_a_new_name(self):
+        """With the real secrets.token_hex: three files and three folders, six names, each prefix + 16 hex (C27: a
+        name that does not change, or a shorter random part, passes the tests that plant a fixed token)."""
+        with tempfile.TemporaryDirectory() as d:
+            names = []
+            for _ in range(3):
+                fd, p = create_exclusive(d, "f-", ".tmp")
+                os.close(fd)
+                names.append(os.path.basename(p))
+                names.append(os.path.basename(private_tmpdir("t-", d)))
+            self.assertEqual(len(set(names)), 6)
+            for n in names:
+                self.assertRegex(n, r"\A(f-[0-9a-f]{16}\.tmp|t-[0-9a-f]{16})\Z")
+
     def test_never_opened(self):
         """O_EXCL: a file, a link (to a file, to nothing), a folder or a FIFO already at the name is not opened, not
         followed, not written: the name counts as taken (cryptovalid review of 2026-11-25: without O_EXCL the suite

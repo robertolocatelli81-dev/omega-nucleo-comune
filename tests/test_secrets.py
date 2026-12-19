@@ -248,9 +248,11 @@ class JsonLoadsBounded(Base):
         self.assertEqual(json_loads_bounded(self.TEXT.encode("utf-16"))["token"], TOKEN)
 
 
-class JsonLoadsStrict(JsonLoadsBounded):
+class JsonLoadsStrict(Base):
     """Every reason of json_loads_strict, on a text that holds the secrets: no piece of them in what the error shows,
-    its chained exceptions included (a UnicodeDecodeError would carry the whole text)."""
+    its chained exceptions included (a UnicodeDecodeError would carry the whole text). The text and the cases of
+    JsonLoadsBounded, not its tests: those run once, in their class."""
+    TEXT, cases = JsonLoadsBounded.TEXT, JsonLoadsBounded.cases
 
     def strict_cases(self):
         t = self.TEXT
