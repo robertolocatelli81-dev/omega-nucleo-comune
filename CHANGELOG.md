@@ -20,11 +20,28 @@
   checked by `openssl dgst -sha256 -verify` (OpenSSL 3.0.22): Verified OK, and Verification failure with one bit of it
   changed. Eight changes of those records refused (a byte of the timestamp; the same with the CID made again; the
   signature; a pulse left out; two swapped; another chain pinned; a pulse of another chain; a key field added).
-- Tests: tests/test_bell_beacon.py (18 tests; records made and signed in the test with a key made in the test; every
+- Tests: tests/test_bell_beacon.py (28 tests; records made and signed in the test with a key made in the test; every
   change of a closed level made again with its CID and signature; up to 1 200 generated changes and cuts of the text;
   RealRecords with NUCLEO_TWINE_VECTORS); tests/test_secrets.py, the census: bell_beacon opens no file, starts no
-  program, reads no environment variable, imports no network module. 24 mutants of the new lines: 23 fail a test;
-  one (the range check of an integer in `dag_cbor` removed) changes no answer, since `_head` refuses the same integers.
+  program, reads no environment variable, imports no network module. Mechanical mutants of every added line of
+  `nucleo/bell_beacon.py` (2026-12-19, a closed list of mechanical changes): 261, of which 253 fail a test. The 8
+  others change no answer: six shown by the code read and by 60 000 generated inputs each with the answer of the
+  original (a mutant that does change answers, seen by the same bench, gave 3 054 differences in 20 000): the range
+  checks of an integer in `dag_cbor` and `_head` (`_head` refuses the same integers), the step of a varint (a value
+  of two bytes or more is refused in every field either way), the length limit of a CID text (no CID that long is
+  valid); two are returns whose value no caller uses.
+- Review of 2026-12-19, before the tag: `not_before` with `pinned=None` answered for any chain signed by any key; it
+  is now `not_pinned`. `verify_run` refuses a `texts` that is not a list or a tuple (`wrong_type`; a TypeError came
+  out). A chain with `links_radix` 1 is refused, as twine-rs (`chain.rs`) refuses it. `nucleo/longterm.py` finds the
+  year of a time by arithmetic: `time.gmtime` of Windows raises OSError after 3000-12-31 (Microsoft, `_gmtime64_s`),
+  and `verify_renewal` takes times up to 9999-12-31; equal to `time.gmtime` on the first and the last second of every
+  day from 1970 to 9999 (5 865 794 times, Linux). `tools/check_programs.py` also follows `import subprocess as sp`,
+  `from subprocess import run`, the same for `os`, `os.posix_spawnp` and an f-string that begins with the name; it
+  skips the files `test_*.py`, as its docstring says, not every name that begins with "test". Tests:
+  tests/test_bell_beacon.py `test_not_before_needs_its_pin`, `test_a_run_is_a_list`, `OneTextForEachValue`;
+  tests/test_longterm.py `Years`; tests/test_check_programs.py `test_the_names_an_import_gives`;
+  tests/test_files.py `test_each_call_a_new_name`; tests/test_secrets.py: `JsonLoadsStrict` takes the text and the
+  cases of `JsonLoadsBounded` and no longer runs its three tests a second time.
 
 - `nucleo/registry.py`: `DEFAULT` (`omega-registry/1`), `Registry` (`signature_status`, `allowed_until`, `family`,
   `hash_function`, `long_term_hash`, `time_source_role`, `reads`, `extended`), `RegistryRefused`; rule "Algorithms and
