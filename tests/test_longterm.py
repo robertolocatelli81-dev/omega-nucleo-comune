@@ -382,6 +382,40 @@ def _openssl3():
 
 
 @unittest.skipUnless(_openssl3(), "openssl 3 or later is not on PATH: no RFC 3161 token can be made here")
+class Years(unittest.TestCase):
+    """The year of a time is found by arithmetic: time.gmtime of Windows raises OSError after the year 3000."""
+
+    def test_the_year_of_every_kind_of_day(self):
+        import time
+        days = [0, 59, 60, 365, 789, 11016, 11017, 47541, 47542, 383400, L.MAX_TIME // 86400]
+        days += [calendar.timegm((y, m, d, 0, 0, 0)) // 86400 for y in (1972, 2000, 2035, 2036, 2100, 2400, 3000,
+                                                                        3001, 9999) for m, d in ((1, 1), (2, 28),
+                                                                                                 (2, 28), (3, 1),
+                                                                                                 (12, 31))]
+        rnd = random.Random(8)
+        days += [rnd.randrange(0, L.MAX_TIME // 86400 + 1) for _ in range(5000)]
+        for day in days:
+            for s in (day * 86400, min(day * 86400 + 86399, L.MAX_TIME)):
+                self.assertEqual(L._year(s), time.gmtime(s).tm_year, s)
+
+    def test_after_the_year_3000_as_on_windows(self):
+        import time
+        real = time.gmtime
+
+        def windows_gmtime(s=None):
+            if s is not None and s > 32536799999:
+                raise OSError(22, "Invalid argument")
+            return real(s)
+        text = build([("sha256", 2030, ("ML-DSA-65",))])
+        time.gmtime = windows_gmtime
+        try:
+            out = L.verify_renewal(text, L.digest_of_bytes(DATA), check_stamp, L.MAX_TIME)
+            refused(self, "expired", verify, build([("sha256", 2030, ("RS256",))]), 3001)
+        finally:
+            time.gmtime = real
+        self.assertEqual((out["links"], out["renew_by"]), (1, None))
+
+
 class RealTokens(unittest.TestCase):
     """Two RFC 3161 tokens of an authority made here, the second over the imprint that covers the first."""
     EXT = ("[ ca ]\nbasicConstraints = critical,CA:TRUE\nkeyUsage = critical,keyCertSign\n"
