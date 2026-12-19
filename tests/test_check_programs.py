@@ -50,6 +50,18 @@ class CheckPrograms(unittest.TestCase):
         self.assertEqual(found(excepted), [])
         self.assertEqual(found("class A:\n    def f(self, loop):\n        loop.run(['git'])\n"), [])
 
+    def test_the_names_an_import_gives(self):
+        # ruff S607 does not see these either: a constant through an alias or a name taken from the module
+        for head, call in (("import subprocess as sp", "sp.run([PROG])"), ("from subprocess import run", "run([PROG])"),
+                           ("from subprocess import Popen as P", "P([PROG])"), ("import os as o", "o.system(PROG)"),
+                           ("from os import execvp", "execvp(PROG, [PROG])"),
+                           ("import os", "os.posix_" + "spawnp(PROG, [], {})"),
+                           ("import os", "os.system(f'{PROG} -x')"), ("import os", "os.system(f'tar -x {PROG}')")):
+            text = "%s\nPROG = 'tar'\n\n\ndef f():\n    %s\n" % (head, call)
+            self.assertEqual(found(text), [] if call.startswith("os.system(f'{") else ["6"], text)
+            self.assertEqual(found(text.replace("'tar'", "'/bin/tar'").replace("f'tar", "f'/bin/tar")), [], text)
+        self.assertEqual(found("import subprocess as sp\n\n\ndef f(loop):\n    loop.run(['git'])\n"), [])
+
     def test_the_innermost_function_and_the_lines_after_which(self):
         two = ("import subprocess\n\n\ndef g():\n    PROG = 'git'\n\n\ndef f():\n    PROG = '/usr/bin/git'\n"
                "    subprocess.run([PROG])\n")
