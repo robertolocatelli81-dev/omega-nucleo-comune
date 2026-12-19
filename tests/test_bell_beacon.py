@@ -139,6 +139,18 @@ class Accepts(unittest.TestCase):
         self.assertEqual(bb.CURBY_STOPPED["CURBy-Q"], "2025-08-22")
         self.assertNotIn("CURBy-RNG", bb.CURBY_STOPPED)
 
+    def test_not_before_needs_its_pin(self):
+        # without the pin, any chain signed by any key passes: not_before promises the pinned chain
+        _refuse(self, "not_pinned", lambda: bb.not_before(text(STRAND), text(RUN[3]), None))
+        _refuse(self, "not_pinned", lambda: bb.not_before(text(STRAND), text(RUN[3]), cid_of({"other": 1}).text))
+        _refuse(self, "bad_cid", lambda: bb.not_before(text(STRAND), text(RUN[3]), 5))
+
+    def test_a_run_is_a_list(self):
+        s = verify_strand(text(STRAND))
+        for bad in (None, 5, text(RUN[0]), iter([text(RUN[0])])):
+            _refuse(self, "wrong_type", lambda: verify_run(s, bad), repr(bad)[:20])
+        self.assertEqual(len(verify_run(s, tuple(text(r) for r in RUN[:2]))), 2)
+
     def test_every_hash_of_the_list(self):
         for code in bb.HASHES:
             st = seal(strand_content(), KEY, code=code)
@@ -214,6 +226,106 @@ class Cids(unittest.TestCase):
                 bb.from_dag_json({"/": {"bytes": b}})
             self.assertEqual(cm.exception.reason, "bad_bytes", b)
         self.assertEqual(bb.from_dag_json({"/": {"bytes": "AQ"}}), b"\x01")
+
+
+class OneTextForEachValue(unittest.TestCase):
+    """A CID, a JWS part and bytes have one text each: bits left over, a cut varint, a length that base64 cannot have
+    are refused with their reason, never a traceback (mechanical mutants of 2026-12-19 lived on these lines)."""
+    B64U = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+    def test_cid_forms(self):
+        good = STRAND["cid"]
+        b32 = lambda r: "b" + base64.b32encode(r).decode().rstrip("=").lower()  # noqa: E731
+        alphabet = "abcdefghijklmnopqrstuvwxyz234567"
+        last = alphabet.index(good.text[-1])
+        self.assertEqual(len(good.raw) * 8 % 5, 4)                     # one bit of the last letter is left over
+        other = good.text[:-1] + alphabet[last ^ 1]
+        self.assertEqual(base64.b32decode(other[1:].upper() + "==="), good.raw)   # the same bytes ...
+        for name, value, reason in (("bits left over set", other, "bad_cid"),          # ... a second text
+                                    ("varint cut", b32(bytes([1, 0x71, 0x94])), "bad_cid"),
+                                    ("varint of ten bytes", b32(bytes([1, 0x71]) + b"\x81" * 9 + b"\x01"), "bad_cid"),
+                                    ("varint of nine bytes", b32(bytes([1, 0x71]) + b"\x81" * 8 + b"\x01\x40"),
+                                     "hash_not_allowed"),
+                                    ("0x80 0x00", b32(bytes([1, 0x71, 0x80, 0x00, 0x16])), "bad_cid"),
+                                    ("hash code 0", b32(bytes([1, 0x71, 0x00, 32]) + bytes(32)), "hash_not_allowed")):
+            with self.assertRaises(BeaconRefused, msg=name) as cm:
+                parse_cid(value)
+            self.assertEqual(cm.exception.reason, reason, name)
+            self.assertEqual(str(cm.exception), reason + " at cid", name)   # the field, not the value
+
+    def test_jws_parts(self):
+        s = verify_strand(text(STRAND))
+        h, p, sig = STRAND["data"]["signature"].split(".")
+        payload = bb.multihash(0x14, bb.dag_cbor(STRAND["data"]["content"]))
+        self.assertEqual(len(sig) % 4, 2)                                # 256 bytes: four bits left over
+        other = sig[:-1] + self.B64U[self.B64U.index(sig[-1]) ^ 1]
+        self.assertEqual(base64.urlsafe_b64decode(other + "=="), base64.urlsafe_b64decode(sig + "=="))
+        for name, token in (("bits left over set", ".".join((h, p, other))), ("signature of 4k+1 letters", ".".join(
+                (h, p, sig + "AAA"))), ("header 4k+1", ".".join(("AAAAA", p, sig))),
+                            ("a character outside", ".".join((h, p, sig[:-2] + "+/")))):
+            with self.assertRaises(BeaconRefused, msg=name) as cm:
+                bb._check_jws(token, s.key, payload, "w")
+            self.assertEqual(cm.exception.reason, "bad_jws", name)
+        bb._check_jws(".".join((h, p, sig)), s.key, payload, "w")          # control: the record as it is
+        # the same change in a record served by the API, CID made again
+        data = dict(STRAND["data"], signature=".".join((h, p, other)))
+        _refuse(self, "bad_jws", lambda: verify_strand(text({"cid": cid_of(data), "data": data})))
+
+    def test_a_cid_inside_the_data(self):
+        # DAG-CBOR of a CID: tag 42 over a byte string (major type 2) of 0x00 + the CID, written out here
+        c = STRAND["cid"]
+        self.assertEqual(bb.dag_cbor(c).hex(), "d82a5845" + "00" + c.raw.hex())
+        self.assertEqual(bb.dag_cbor([c])[:5].hex(), "81d82a5845")
+
+    def test_key_n(self):
+        n = int_b64u(KEY[0])
+        raw = base64.urlsafe_b64decode(n + "=" * (-len(n) % 4))
+        for name, value in (("not base64url", n[:-1] + "+"), ("empty", ""), ("leading zero byte", b64u(b"\x00" + raw)),
+                            ("even", int_b64u(KEY[0] + 1)), ("2047 bits", int_b64u(KEY[0] >> 1 | 1))):
+            st = seal(strand_content(key={"alg": "RS256", "e": "AQAB", "kty": "RSA", "n": value}), KEY)
+            _refuse(self, "key", lambda: verify_strand(text(st)), name)
+
+    def test_signature_size_and_value(self):
+        n = KEY[0]
+        k = (n.bit_length() + 7) // 8
+        for i in range(200):        # a record whose s + n still has k bytes (about 2 in 7 of them, with this key)
+            st = seal(strand_content(meta={"name": "test %d" % i}), KEY)
+            h, p, sig = st["data"]["signature"].split(".")
+            raw = base64.urlsafe_b64decode(sig + "==")
+            if int.from_bytes(raw, "big") + n < 1 << (8 * k):
+                break
+        s = verify_strand(text(st))
+        payload = bb.multihash(0x14, bb.dag_cbor(st["data"]["content"]))
+        plus_n = int.from_bytes(raw, "big") + n
+        self.assertEqual(pow(plus_n, 65537, n), pow(int.from_bytes(raw, "big"), 65537, n))   # the same value mod n
+        for name, value in (("one byte more", b"\x00" + raw), ("one byte less", raw[1:]),
+                            ("s + n, same length", plus_n.to_bytes(k, "big"))):
+            with self.assertRaises(BeaconRefused, msg=name) as cm:
+                bb._check_jws(".".join((h, p, b64u(value))), s.key, payload, "w")
+            self.assertEqual(cm.exception.reason, "bad_signature", name)
+
+    def test_the_cid_of_the_record(self):
+        for value in ("bafy", {"/": {"bytes": "AQ"}}, 5, None, [STRAND["cid"].text]):
+            doc = json.loads(text(STRAND))
+            doc["cid"] = value
+            with self.assertRaises(BeaconRefused) as cm:
+                verify_strand(json.dumps(doc))
+            self.assertIn(cm.exception.reason, ("bad_cid", "reserved_slash"), value)
+
+    def test_links_radix(self):
+        for radix, ok in ((0, True), (1, False), (2, True), (256, True), (257, False), (-1, False)):
+            st = seal(strand_content(links_radix=radix), KEY)
+            if ok:
+                self.assertEqual(verify_strand(text(st)).links_radix, radix)
+            else:
+                _refuse(self, "integer_range", lambda: verify_strand(text(st)), radix)
+
+    def test_bytes_lengths(self):
+        self.assertEqual(bb.from_dag_json({"/": {"bytes": "AAECAwQFBg"}}), bytes(range(7)))   # 10 letters
+        for b in ("AAAAA", "AAAAAAAAA"):
+            with self.assertRaises(BeaconRefused) as cm:
+                bb.from_dag_json({"/": {"bytes": b}})
+            self.assertEqual(cm.exception.reason, "bad_bytes", b)
 
 
 def _varint(n):
