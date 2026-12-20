@@ -323,7 +323,7 @@ Where each function comes from and what changed: DIFFERENZE.md.
   the years of NIST IR 8547 (October 2026); `nucleo/longterm.py`, the rule "A window of time and its renewal"
   (`omega-renewal/1`): a lower and an upper bound in time, and the renewal of the upper one after RFC 4998.
 
-## 0.5.0 (dated 2026-12-17, the day of its last changes; released when the tag `v0.5.0` has its GitHub release)
+## 0.5.0 (dated 2026-12-17; its last changes, to a test, the CI and the CHANGELOG, are of 2026-12-18, the day of the tag `v0.5.0` and of its GitHub release)
 
 - Security: `weak_token_signature(reply)`, rule 5 of "A check by openssl". `CHAIN` refuses a certificate signed with MD5
   or SHA-1, not a token whose own signature is made over SHA-1: such a token passed `ts -verify` with it. Each work
