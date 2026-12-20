@@ -315,7 +315,7 @@ from a field, nor a relative path); the CI runs it on the core, and a work can r
 
 Where each function comes from and what changed: DIFFERENZE.md.
 
-## 0.6.0 (dated 2026-12-19, the day of its last changes; released when the tag `v0.6.0` has its GitHub release)
+## 0.6.0 (dated 2026-12-20, the day of its last changes; released when the tag `v0.6.0` has its GitHub release)
 
 - `nucleo/bell_beacon.py`, the rule "A Twine beacon": the records of a Twine beacon (CURBy) checked offline, and what
   a document that names a pulse can claim. Details: CHANGELOG.md.

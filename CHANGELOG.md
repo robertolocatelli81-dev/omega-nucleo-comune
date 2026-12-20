@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.0 — 2026-12-19
+## 0.6.0 — 2026-12-20
 
 - `nucleo/files.py`: `create_private` and `private_tmpdir` on Windows raise OSError, as `_set_dacl` promises, when
   whoami.exe does not answer within its 60 s (subprocess.TimeoutExpired, not an OSError, came out until now); the file
