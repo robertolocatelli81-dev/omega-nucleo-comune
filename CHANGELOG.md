@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.7.0 — 2026-12-20
+
+- `nucleo/ed25519_order.py`, rule "Ed25519 keys and R" in README.md: `key_problem`, `r_problem`, `strict_problem`.
+  The code of pq-scitt's `ed25519_order.py` (cryptovalid-opencore 0.21.0) with one change: `strict_problem` answers
+  `key_not_decodable` for a key that is not bytes or bytearray before it reads the cache (there, with a cache, None or
+  a str raised TypeError, and a list or a memoryview of a known good key was answered None). Until now five works kept their
+  own check (two with this code, three with a fixed table that does not see keys of mixed order) and rigorous-levels'
+  prototype wrote a sixth; from this version a work copies this one by nucleo_sync.py. Tests:
+  tests/test_ed25519_order.py, 12 (the eight points of small order found from the curve equal omega-evidence's table;
+  keys of mixed order; encodings RFC 8032 5.1.3 refuses; decode then encode gives back the key; R; the cache; the
+  same answer with and without a cache for a key that is not bytes; a positive control: OpenSSL through `cryptography`
+  verifies R = identity, S = 0 under the identity key for three messages). 30 mutants of the module, each run with
+  `python3 -B` (no stale bytecode): 29 fail a test; the one left (`is_neutral` without its test of X) is equivalent:
+  on the curve y = 1 gives x = 0.
+- `nucleo/files.py`: `read_regular(path, limit)` and `ReadRefused`, rule "Reading a file a caller names": from
+  rigorous-levels' prototype of 2026-12-19; a file whose size or modification time differs after the read, or that
+  gave fewer bytes than its size, is refused too, not only one that grows. The bytes are read twice and a file whose
+  two readings differ is refused: a rewrite in place that keeps the size within one tick of the file system's clock
+  moves neither size nor time (measured on Linux, btrfs, a thread that rewrites 4 MiB in place for 4 s: without the
+  second reading every run returned mixed reads (17 to 131 in three runs), none with it); two readings that agree are
+  not a lock. `limit` is an int >= 0, checked before the open (NaN refused no size; -2 read the whole file); O_NOCTTY
+  (a terminal named by the path became the controlling terminal of a session leader); a folder whose open the system
+  itself refuses (Windows) is `ReadRefused` too. Tests: tests/test_read_regular.py, 18 (a FIFO without a writer in a
+  thread with a deadline, a device, a folder, the limit, a limit of 2**62, grown, shortened, rewritten, fewer and more
+  bytes than the size, the descriptor closed; the limit's type and sign, ReadRefused a ValueError, the bytes asked of
+  read() and the file closed, shortened to exactly the limit, a terminal, a folder whose open the system refuses, two
+  readings that differ). 32 mutants of the function: 32 fail a test; without O_NONBLOCK the FIFO test fails.
+- `nucleo_sync.py`: `MODULES` has `ed25519_order.py`.
+- tests/test_secrets.py: the census has `ed25519_order.py` (no file, no child, no clock) and says that `read_regular`
+  opens the path its caller gives; tests/test_secrets.py and tests/test_nucleo_sync.py close the files they read (11 and
+  1 ResourceWarning under `python3 -X dev` on 0.6.0, none now).
+
 ## 0.6.0 — 2026-12-20
 
 - `nucleo/files.py`: `create_private` and `private_tmpdir` on Windows raise OSError, as `_set_dacl` promises, when

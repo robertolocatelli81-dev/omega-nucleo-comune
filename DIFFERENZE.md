@@ -255,3 +255,32 @@ passo 2).
 scambiare prove con un servizio di conservazione qualificato; nessun lavoro lo fa oggi, e un lettore ASN.1 completo
 è un lavoro a sé); una marca con firma post-quantistica (nessuna TSA usata nei test ne emette); la sostituzione di
 `preservation.py` con questo modulo in omega-evidence (si fa quando la 0.6.0 è rilasciata, regola del nucleo).
+
+## Chiavi e R di Ed25519 — `nucleo/ed25519_order.py` (0.7.0, 20/12/2026)
+
+Fonti nei lavori dello stesso autore, censite il 20/12 sui rami principali: cryptovalid-opencore `ed25519_order.py`
+(0.21.0, AGPL-3.0-or-later) e pq-scitt `src/pq_scitt/ed25519_order.py` (Apache-2.0), con lo stesso codice; omega-evidence
+`omega_evidence/signing.py`, omega-cra-evol `omega_cra_evol/signing.py` e ap2-evidence-pack `pqcrypto/sigsuite.py`
+(più il verificatore JS), con una tabella fissa delle 8 codifiche di piccolo ordine, delle 2 con il segno su x = 0 e
+il rifiuto di y >= p; il prototipo di rigorous-levels (19/12) con i soli 8 punti di piccolo ordine.
+**Scelta:** il codice di pq-scitt (licenza Apache-2.0 come il nucleo), con una modifica: `strict_problem` risponde
+`key_not_decodable` a una chiave che non è bytes o bytearray PRIMA di leggere la cache (lì, con la cache, None o una
+stringa davano TypeError; una lista o un memoryview di una chiave buona già in cache davano None). È il più completo: rifiuta anche le
+chiavi di **ordine misto** (una chiave più un punto di piccolo ordine) e una R di piccolo ordine, che le tabelle fisse
+non vedono. **Uguale alle tabelle:** gli 8 punti trovati dalla curva sono le 8 codifiche della tabella di
+omega-evidence (test). **Diverso:** una chiave di ordine misto, accettata dalle tabelle, qui è `mixed_order_key`;
+e una firma con R di piccolo ordine sotto una chiave buona (R = identità, che chi firma può produrre e OpenSSL
+accetta: misurato) qui è `small_order_r`; quando un lavoro copia la 0.7.0 il suo verdetto cambia su quelle chiavi e su
+quelle firme, e il suo CHANGELOG lo dice.
+
+## Lettura di un file nominato da chi chiama — `files.read_regular` (0.7.0, 20/12/2026)
+
+Fonte: prototipo di rigorous-levels del 19/12, `record._read_file` (dopo NEMESIS: una FIFO senza scrittore bloccava
+open() per sempre). **Uguale:** apertura senza blocco, tipo letto dal descrittore aperto, al più un byte oltre la
+dimensione. **Diverso:** il prototipo rifiutava solo un file **cresciuto** durante la lettura; qui anche uno
+**accorciato** o **riscritto** (dimensione o istante di modifica diversi dopo la lettura, o meno byte della
+dimensione), perché quei byte possono essere una parte del file; il limite è controllato prima dell'apertura (intero ≥
+0: con NaN il prototipo non rifiutava nessuna dimensione, con -2 leggeva tutto il file); O_NOCTTY. I byte sono letti
+due volte e un file con due letture diverse è rifiutato: una riscrittura sul posto di uguale dimensione nello stesso
+scatto dell'orologio del file system non cambia né dimensione né istante; due letture uguali non sono un lucchetto.
+Errore: `ReadRefused` (sottoclasse di ValueError).

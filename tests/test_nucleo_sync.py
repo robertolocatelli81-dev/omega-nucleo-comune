@@ -230,7 +230,8 @@ class EndToEnd(_Tmp):
     def test_copy_then_check(self):
         rc, out = self.sync("copy", self.work, os.path.join("pkg", "_nucleo"))
         self.assertEqual(rc, 0, out)
-        m = json.loads(open(os.path.join(self.work, "pkg", "_nucleo", S.MANIFEST), encoding="utf-8").read())
+        with open(os.path.join(self.work, "pkg", "_nucleo", S.MANIFEST), encoding="utf-8") as f:
+            m = json.loads(f.read())
         self.assertEqual(m["nucleo_commit"], self.git("rev-parse", "HEAD").strip())
         rc, out = self.sync("check", self.work)
         self.assertEqual(rc, 0, out)

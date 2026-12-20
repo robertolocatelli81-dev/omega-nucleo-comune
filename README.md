@@ -4,12 +4,12 @@ The common core of Roberto Locatelli's works. The works stay separate; the core 
 copies it into each of them (vendoring), with a manifest of sha256 digests: every work stays installable alone, with
 no new dependency, and its CI tells a copy that was changed or left behind.
 
-Version 0.6.0. Standard library only, Python >= 3.9, Linux, macOS and Windows. Licence Apache-2.0 (LICENSE, NOTICE).
+Version 0.7.0. Standard library only, Python >= 3.9, Linux, macOS and Windows. Licence Apache-2.0 (LICENSE, NOTICE).
 
 | Module | Functions |
 |---|---|
 | `nucleo/programs.py` | `which_absolute(name)`: a program of an absolute PATH folder (on Windows one that names its drive), never the current folder; `run_program(argv, env=, timeout=)`: no shell (on Windows a `.bat` or `.cmd` file is refused: the system would run it through `cmd.exe`), the environment given and nothing else, stdin empty |
-| `nucleo/files.py` | `create_exclusive`, `create_private`, `private_tmpdir`: a random name, `O_CREAT\|O_EXCL\|O_NOFOLLOW`, at most 64 tries and only on a name already taken; on Windows the access list of the owner alone, and a name the system reserves is refused |
+| `nucleo/files.py` | `create_exclusive`, `create_private`, `private_tmpdir`: a random name, `O_CREAT\|O_EXCL\|O_NOFOLLOW`, at most 64 tries and only on a name already taken; on Windows the access list of the owner alone, and a name the system reserves is refused; `read_regular(path, limit)` (0.7.0): the bytes of a regular file of at most `limit` bytes, a FIFO, a device or a folder refused without blocking, a file whose size or modification time changes while read refused (`ReadRefused`) |
 | `nucleo/jsonio.py` | `json_loads_strict(s, max_depth=512)`: the loader for data from outside, under the rule "Strict JSON" below; `json_loads_bounded(s, max_depth=512)`: nesting refused by a linear scan before the parser, the same bound on every Python, every encoding json.loads reads and wherever the caller stands in its stack (no other rule: duplicates, NaN, a BOM in bytes pass as in json.loads) |
 | `nucleo/openssl.py` | `run_openssl(args, env=, timeout=)`: openssl's answer, or `NotRun`; `anchors_above(...)`; `CHAIN`: the options of a chain check; `weak_token_signature(reply)`, `SIGNER_DIGESTS` (0.5.0). Rule "A check by openssl" below |
 | `nucleo/mldsa.py` | `mldsa_private_class(level)`: the private key class of `cryptography` for ML-DSA-44, -65 or -87 when the ALGORITHM is there, else None: the module `mldsa` can be there without it (the Linux wheel of 47.0.0) |
@@ -18,6 +18,7 @@ Version 0.6.0. Standard library only, Python >= 3.9, Linux, macOS and Windows. L
 | `nucleo/longterm.py` | `time_window(not_before, not_after)`, `verify_renewal(text, digest_of, check_stamp, now)`, `next_imprint(...)`, `append_link(...)` (0.6.0): a window of time, and the chain of time-stamps that keeps its upper bound when algorithms age (format `omega-renewal/1`). Rule "A window of time and its renewal" below |
 | `nucleo/bell_beacon.py` | `verify_strand(text, pinned=)`, `verify_tixel(text, strand)`, `verify_run(strand, texts)`, `not_before(...)`, `CURBY_CHAINS` (0.6.0): offline check of the records of a Twine beacon such as CURBy. Rule "A Twine beacon" below |
 | `nucleo/canonical.py` | `canonical_json_sorted_ascii` (the form of the current formats, NaN refused) and `canonical_json_jcs` (RFC 8785) |
+| `nucleo/ed25519_order.py` | `key_problem(pub)`, `r_problem(sig)`, `strict_problem(pub, sig, key_cache=None)` (0.7.0): an Ed25519 public key or R that RFC 8032 5.1.3 does not decode, or of small order, or a key of mixed order, named before the library's equation. Rule "Ed25519 keys and R" below |
 
 ## A Twine beacon (rule of version 0.6.0)
 
@@ -313,7 +314,44 @@ checks its sha256); its vectors are not kept here (DIFFERENZE.md, section «Vett
 look at and that its docstring lists (also through an alias of `subprocess` or `os`; not a name an f-string takes
 from a field, nor a relative path); the CI runs it on the core, and a work can run it from a clone of this repository on its own code.
 
+## Ed25519 keys and R (rule of version 0.7.0)
+
+RFC 8032 lets a verifier use the cofactorless or the cofactored equation, and libraries differ outside the subgroup of
+order L. With the identity as public key, R = identity and S = 0 is a valid signature on every message, and OpenSSL
+through `cryptography` accepts it (`tests/test_ed25519_order.py`, `WhyTheRulesExist`, three messages). Before the
+library's equation a work calls `strict_problem(pub, sig)`; it answers None or, in this order:
+
+1. `key_not_decodable`: the key is not 32 octets, or RFC 8032 5.1.3 does not decode it (y >= p; x = 0 with the sign
+   bit set; no square root);
+2. `small_order_key`: [8]A is the neutral point (the eight points of order 1, 2, 4 and 8);
+3. `mixed_order_key`: [L]A is not the neutral point (a key plus a point of small order);
+4. `r_not_decodable` or `small_order_r`: the same for R, the first 32 of the 64 octets of the signature. An R of mixed
+   order needs no rule where the library uses the cofactorless equation: with A in the subgroup it refuses that R.
+   A library on the cofactored equation accepts it.
+
+The eight points of small order found from the curve are, octet for octet, the list omega-evidence refused by a fixed
+table (test). One scalar multiplication by L per distinct key (`key_cache`), three doublings per R; not constant time,
+for public values only. The code is cryptovalid-opencore's `ed25519_order.py` (0.21.0) as pq-scitt carries it, with
+one change: a key that is not bytes or bytearray is `key_not_decodable` before the cache is read.
+
+## Reading a file a caller names (0.7.0)
+
+`read_regular(path, limit)` opens without blocking and reads the type from the open descriptor: a FIFO (whose open
+without a writer waited for ever), a device or a folder is `ReadRefused` at once (O_NOCTTY: a terminal does not become
+the caller's controlling terminal; a symbolic link is followed). `limit` is an int >= 0 (TypeError, ValueError before
+the open). It asks `read()` for at most one byte past the smaller of `limit` and the size, and refuses a file that is
+over `limit`, that gave more or fewer bytes than its size, or whose size or modification time differs after the read.
+The bytes are read twice, and a file whose two readings differ is refused: a rewrite in place that keeps the size and
+falls in the same tick of the file system's clock moves neither size nor time. Two readings that agree are not a lock;
+a caller whose writers may run at the same time takes a lock they honour.
+
 Where each function comes from and what changed: DIFFERENZE.md.
+
+## 0.7.0 (dated 2026-12-20, the day of its last changes; released when the tag `v0.7.0` has its GitHub release)
+
+- `nucleo/ed25519_order.py`, the rule "Ed25519 keys and R": one check of keys and R for every work, in place of the
+  lists each of them kept. `nucleo/files.py`: `read_regular`, the rule "Reading a file a caller names". Details:
+  CHANGELOG.md.
 
 ## 0.6.0 (dated 2026-12-20, the day of its last changes; released when the tag `v0.6.0` has its GitHub release)
 

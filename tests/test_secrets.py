@@ -24,6 +24,7 @@ import base64
 import hashlib
 import json
 import os
+import pathlib
 import re
 import stat
 import subprocess
@@ -308,27 +309,29 @@ class PrivateFiles(Base):
 class TheCoreSaysNothingElse(unittest.TestCase):
     """The census, fixed: the only variables of the caller's environment the core reads are PATH, PATHEXT and
     SystemRoot (the location of programs, never handed to a child); nothing in it prints or logs; the only files
-    it opens by name are those of `anchors_above`, which hold certificates; a child is started only by run_program,
+    it opens by name to read are those of `anchors_above`, which hold certificates, and the one path the caller gives
+    `read_regular` (0.7.0), whose bytes it returns to that caller and nowhere else; a child is started only by run_program,
     by the access-list setter (whoami, fixed arguments) and by the two parties of `run_isolation_test` (0.4.0, each
     in its own process group on POSIX and in a job object on Windows, stopped whole on close; the caller's argv and
     env, stderr to DEVNULL, the detail of every refusal is a fixed text or "A"/"B")."""
 
     def source(self):
         folder = os.path.join(_common.ROOT, "nucleo")
-        return {n: open(os.path.join(folder, n), encoding="utf-8").read() for n in sorted(os.listdir(folder))
+        return {n: pathlib.Path(folder, n).read_text(encoding="utf-8") for n in sorted(os.listdir(folder))
                 if n.endswith(".py")}
 
     def test_census(self):
         src = self.source()
-        self.assertEqual(sorted(src), ["__init__.py", "bell_beacon.py", "canonical.py", "files.py", "isolation.py",
-                                       "jsonio.py", "longterm.py", "mldsa.py", "openssl.py", "programs.py",
-                                       "registry.py"])
+        self.assertEqual(sorted(src), ["__init__.py", "bell_beacon.py", "canonical.py", "ed25519_order.py", "files.py",
+                                       "isolation.py", "jsonio.py", "longterm.py", "mldsa.py", "openssl.py",
+                                       "programs.py", "registry.py"])
         # 0.6.0: bell_beacon reads the texts it is given, opens nothing, starts nothing; a refusal names a field or
         # a position, never a value (tests/test_bell_beacon.py, Generated)
         # 0.6.0: registry and longterm likewise, and they read no clock: the time of a check is given by the caller
-        for name in ("bell_beacon.py", "registry.py", "longterm.py"):
+        # 0.7.0: ed25519_order is arithmetic on the bytes it is given: no file, no child, no clock
+        for name in ("bell_beacon.py", "registry.py", "longterm.py", "ed25519_order.py"):
             self.assertIsNone(re.search(r"\bopen\(|subprocess|environ|import (socket|urllib|http)", src[name]), name)
-        for name in ("registry.py", "longterm.py"):
+        for name in ("registry.py", "longterm.py", "ed25519_order.py"):
             self.assertIsNone(re.search(r"time\.time|datetime|\bnow\(|localtime|gmtime\(\)", src[name]), name)
         every = "\n".join(src.values())
         self.assertEqual(set(re.findall(r"""environ(?:\.get\(|\[)\s*["'](\w+)["']""", every)),

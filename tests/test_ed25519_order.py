@@ -1,0 +1,156 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Roberto Locatelli
+"""nucleo.ed25519_order: keys and R of small order, keys of mixed order, encodings RFC 8032 5.1.3 refuses."""
+import importlib.util
+import unittest
+
+import _common  # noqa: F401  (the repository root on sys.path)
+from nucleo import ed25519_order as eo
+
+# RFC 8032 5.1: the base point B, y = 4/5
+B = eo.decode((4 * pow(5, eo.p - 2, eo.p) % eo.p).to_bytes(32, "little"))
+
+# The weak keys omega-evidence refuses by a fixed list (omega_evidence/signing.py WEAK_ED25519_KEYS, main 5db1a91):
+# the 8 canonical small-order encodings, and the 2 with the sign bit set on x = 0 (y = 1 and y = p - 1), which RFC 8032
+# 5.1.3 does not decode. An oracle written apart from the arithmetic here.
+OE_SMALL = [bytes.fromhex(h) for h in (
+    "0100000000000000000000000000000000000000000000000000000000000000",
+    "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+    "0000000000000000000000000000000000000000000000000000000000000000",
+    "0000000000000000000000000000000000000000000000000000000000000080",
+    "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+    "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+    "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
+    "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa")]
+OE_NOT_DECODABLE = [bytes.fromhex(h) for h in (
+    "0100000000000000000000000000000000000000000000000000000000000080",
+    "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff")]
+
+
+def _torsion():
+    """The 8 points of order dividing 8, found from the curve: [L]P for points P until one has order 8."""
+    y = 2
+    while True:
+        P = eo.decode(y.to_bytes(32, "little"))
+        y += 1
+        if P is None:
+            continue
+        T = eo.scalar_mul(eo.L, P)
+        if not eo.is_neutral(eo.scalar_mul(4, T)):
+            pts, Q = [], eo.NEUTRAL
+            for _ in range(8):
+                pts.append(Q)
+                Q = eo.add(Q, T)
+            return pts
+
+
+TORSION = _torsion()
+GOOD = eo.encode(eo.scalar_mul(123456789, B))
+
+
+class Keys(unittest.TestCase):
+    def test_good_key_and_base_point(self):
+        self.assertIsNone(eo.key_problem(GOOD))
+        self.assertIsNone(eo.key_problem(eo.encode(B)))
+        self.assertTrue(eo.is_neutral(eo.scalar_mul(eo.L, B)))
+
+    def test_the_8_small_order_points_are_the_list_of_omega_evidence(self):
+        found = {eo.encode(T) for T in TORSION}
+        self.assertEqual(len(found), 8)
+        self.assertEqual(found, set(OE_SMALL))
+        for k in OE_SMALL:
+            self.assertEqual(eo.key_problem(k), "small_order_key", k.hex())
+
+    def test_sign_bit_on_x_zero_not_decodable(self):
+        for k in OE_NOT_DECODABLE:
+            self.assertEqual(eo.key_problem(k), "key_not_decodable", k.hex())
+
+    def test_non_canonical_y(self):
+        for y in (eo.p, eo.p + 1, eo.p + 18, 2 ** 255 - 1):
+            for bit in (0, 1):
+                k = (y | (bit << 255)).to_bytes(32, "little") if y < 2 ** 255 else y.to_bytes(32, "little")
+                self.assertEqual(eo.key_problem(k), "key_not_decodable", hex(y))
+
+    def test_mixed_order_keys(self):
+        A = eo.scalar_mul(987654321, B)
+        for T in TORSION[1:]:
+            self.assertEqual(eo.key_problem(eo.encode(eo.add(A, T))), "mixed_order_key")
+        self.assertIsNone(eo.key_problem(eo.encode(eo.add(A, TORSION[0]))))   # T = neutral: A itself
+
+    def test_decode_gives_back_the_same_point(self):
+        """decode then encode is the identity on every decodable key here: a sign of x read the other way gives -P,
+        which has the same order and would pass every test above."""
+        keys = [GOOD, eo.encode(B)] + OE_SMALL + [eo.encode(eo.scalar_mul(k, B)) for k in range(1, 40)]
+        for k in keys:
+            self.assertEqual(eo.encode(eo.decode(k)), k, k.hex())
+
+    def test_wrong_lengths_and_types(self):
+        for k in (b"", GOOD[:31], GOOD + b"\x00", None, "00" * 32, list(GOOD)):
+            self.assertEqual(eo.key_problem(k), "key_not_decodable", repr(k)[:20])
+
+    def test_not_on_curve(self):
+        bad = 0
+        for y in range(2, 40):
+            if eo.decode(y.to_bytes(32, "little")) is None:
+                bad += 1
+                self.assertEqual(eo.key_problem(y.to_bytes(32, "little")), "key_not_decodable")
+        self.assertGreater(bad, 0)   # the loop met points that are not on the curve
+
+
+class Signatures(unittest.TestCase):
+    def test_r(self):
+        good_r = eo.encode(eo.scalar_mul(55, B))
+        self.assertIsNone(eo.r_problem(good_r + b"\x00" * 32))
+        for k in OE_SMALL:
+            self.assertEqual(eo.r_problem(k + b"\x00" * 32), "small_order_r")
+        for s in (b"", good_r, good_r + b"\x00" * 31, good_r + b"\x00" * 33, None, OE_NOT_DECODABLE[0] + b"\x00" * 32):
+            self.assertEqual(eo.r_problem(s), "r_not_decodable", repr(s)[:20])
+
+    def test_strict_problem_key_first_and_cache(self):
+        good_sig = eo.encode(eo.scalar_mul(55, B)) + b"\x00" * 32
+        small_r = OE_SMALL[0] + b"\x00" * 32
+        cache = {}
+        self.assertIsNone(eo.strict_problem(GOOD, good_sig, cache))
+        self.assertEqual(eo.strict_problem(GOOD, small_r, cache), "small_order_r")
+        self.assertEqual(eo.strict_problem(OE_SMALL[4], small_r, cache), "small_order_key")
+        self.assertEqual(cache, {GOOD: None, OE_SMALL[4]: "small_order_key"})
+        cache[GOOD] = "mixed_order_key"   # the cache is read, not computed again
+        self.assertEqual(eo.strict_problem(GOOD, good_sig, cache), "mixed_order_key")
+
+    def test_strict_problem_same_answer_with_and_without_a_cache(self):
+        """A key that is not bytes or bytearray: bytes(list(GOOD)) and bytes(memoryview(GOOD)) are GOOD, bytes(32) is
+        the all-zero key, bytes(None) and bytes(str) raise. With a cache that knows GOOD the answer was None."""
+        good_sig = eo.encode(eo.scalar_mul(55, B)) + b"\x00" * 32
+        for k in (list(GOOD), memoryview(GOOD), None, GOOD.hex(), 32, tuple(GOOD)):
+            for cache in (None, {}, {GOOD: None, b"\x00" * 32: None}):
+                before = None if cache is None else dict(cache)
+                self.assertEqual(eo.strict_problem(k, good_sig, cache), "key_not_decodable", repr(k)[:20])
+                self.assertEqual(cache, before)   # nothing written under another key's bytes
+        cache = {}
+        self.assertIsNone(eo.strict_problem(bytearray(GOOD), good_sig, cache))
+        self.assertEqual(cache, {GOOD: None})
+
+
+@unittest.skipUnless(importlib.util.find_spec("cryptography"), "cryptography not installed")
+class WhyTheRulesExist(unittest.TestCase):
+    def test_openssl_accepts_one_signature_for_every_message_under_the_identity_key(self):
+        """Positive control: the library alone verifies R = identity, S = 0 under the identity key for any message;
+        key_problem refuses that key."""
+        from cryptography.exceptions import InvalidSignature
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+        key, sig = OE_SMALL[0], OE_SMALL[0] + b"\x00" * 32
+        accepted = 0
+        for m in (b"", b"pay 1", b"pay 1000000"):
+            try:
+                Ed25519PublicKey.from_public_bytes(key).verify(sig, m)
+                accepted += 1
+            except InvalidSignature:
+                pass
+        if accepted == 0:
+            self.skipTest("this OpenSSL refuses the identity key itself")
+        self.assertEqual(accepted, 3)
+        self.assertEqual(eo.strict_problem(key, sig), "small_order_key")
+
+
+if __name__ == "__main__":
+    unittest.main()
