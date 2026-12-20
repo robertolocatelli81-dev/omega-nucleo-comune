@@ -8,6 +8,7 @@ openssl of the system and verifies them with `openssl ts -verify`."""
 import base64
 import calendar
 import copy
+import datetime
 import hashlib
 import hmac
 import json
@@ -373,20 +374,13 @@ class Closed(unittest.TestCase):
             self.assertGreater(counts.get(reason, 0), 20, counts)
 
 
-def _openssl3():
-    try:
-        v = O.run_openssl(["version"], env=dict(os.environ), timeout=60).stdout.split()
-    except O.NotRun:
-        return False
-    return v[0] == b"OpenSSL" and int(v[1].split(b".")[0]) >= 3
+EPOCH = datetime.datetime(1970, 1, 1)
 
 
-@unittest.skipUnless(_openssl3(), "openssl 3 or later is not on PATH: no RFC 3161 token can be made here")
 class Years(unittest.TestCase):
     """The year of a time is found by arithmetic: time.gmtime of Windows raises OSError after the year 3000."""
 
-    def test_the_year_of_every_kind_of_day(self):
-        import time
+    def test_the_year_of_every_kind_of_day(self):   # datetime, not time.gmtime: that is Windows' limit
         days = [0, 59, 60, 365, 789, 11016, 11017, 47541, 47542, 383400, L.MAX_TIME // 86400]
         for y in range(1970, 10000):        # the days around the turn of each year and each February
             for m, d in ((1, 1), (2, 28), (2, 29), (3, 1), (12, 31)):
@@ -396,7 +390,7 @@ class Years(unittest.TestCase):
         days += [rnd.randrange(0, L.MAX_TIME // 86400 + 1) for _ in range(5000)]
         for day in days:
             for s in (day * 86400, min(day * 86400 + 86399, L.MAX_TIME)):
-                self.assertEqual(L._year(s), time.gmtime(s).tm_year, s)
+                self.assertEqual(L._year(s), (EPOCH + datetime.timedelta(seconds=s)).year, s)
 
     def test_after_the_year_3000_as_on_windows(self):
         import time
@@ -416,6 +410,15 @@ class Years(unittest.TestCase):
         self.assertEqual((out["links"], out["renew_by"]), (1, None))
 
 
+def _openssl3():
+    try:
+        v = O.run_openssl(["version"], env=dict(os.environ), timeout=60).stdout.split()
+    except O.NotRun:
+        return False
+    return v[0] == b"OpenSSL" and int(v[1].split(b".")[0]) >= 3
+
+
+@unittest.skipUnless(_openssl3(), "openssl 3 or later is not on PATH: no RFC 3161 token can be made here")
 class RealTokens(unittest.TestCase):
     """Two RFC 3161 tokens of an authority made here, the second over the imprint that covers the first."""
     EXT = ("[ ca ]\nbasicConstraints = critical,CA:TRUE\nkeyUsage = critical,keyCertSign\n"
