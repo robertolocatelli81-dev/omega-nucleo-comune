@@ -55,11 +55,12 @@ _TIME_SOURCES = {"twine/1.0": NOT_BEFORE, "nist-beacon/2.0": NOT_BEFORE, "drand"
 # 32-LegacyRSA), here 2029-01-01 as in EU DSS 6.5.2 constraint.xml; 1024 to 1899 bits up to 2019-10-01 (DSS, ETSI TS
 # 119 312). A key is reliable on a day before its date; below the last entry, on no day.
 # The digest of a token's signature (rule 5), by its bits: SHA-224 L[2028] in ETSI TS 119 312 V2.1.1 Table 1, 2029-01-01
-# in EU DSS 6.5.2; SHA-512/224 and SHA3-224 have the same strength (112 bits against collisions), so the same day
+# in EU DSS 6.5.2; SHA-512/224 and SHA3-224 are not in that Table 1, which "shall be used" (clause 5.1), and DSS refuses
+# them: no size of theirs is admitted, so on no day
 _224 = ((224, "2029-01-01"),)
 KEY_SIZES = {"RSA": ((3000, None), (1900, "2029-01-01"), (1024, "2019-10-01")),
              "RSA-PSS": ((3000, None), (1900, "2029-01-01"), (1024, "2019-10-01")),
-             "SHA-224": _224, "SHA-512/224": _224, "SHA3-224": _224,
+             "SHA-224": _224, "SHA-512/224": (), "SHA3-224": (),
              **{name: ((bits, None),) for name, bits in (("SHA-256", 256), ("SHA-384", 384), ("SHA-512", 512),
                                                          ("SHA-512/256", 256), ("SHA3-256", 256), ("SHA3-384", 384),
                                                          ("SHA3-512", 512))}}

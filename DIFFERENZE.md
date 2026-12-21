@@ -324,12 +324,19 @@ il ricalcolo nei lavori (copia della 0.8.0, filtri, `at`) è di ogni lavoro.
 
 ## Digest della firma di una marca — `nucleo/openssl.py`, regola 5 (0.8.0, 21/12/2026)
 
-**Diverso dalla 0.5.0:** SHA-224, SHA-512/224 e SHA3-224 sono ammessi solo in un giorno `at` prima del 2029-01-01
+**Diverso dalla 0.5.0:** SHA-224 è ammesso solo in un giorno `at` prima del 2029-01-01; SHA-512/224 e SHA3-224 in nessun giorno
 (ETSI TS 119 312 V2.1.1, Tabella 1, SHA-224 L[2028]; EU DSS 6.5.2, SHA224 2029-01-01); `at` è obbligatorio e per nome,
 come in `path_key_problem`; `SIGNER_DIGESTS` diventa un dizionario identificatore -> (nome, bit), le date stanno in
-`registry.KEY_SIZES`. **Diverso da DSS, dichiarato:** DSS rifiuta sempre SHA3-224 («Not referenced in ETSI/SOGIS») e
-non nomina SHA-512/224; qui hanno la data di SHA-224 (stessa resistenza alle collisioni, 112 bit). Non si segue il 2025
+`registry.KEY_SIZES`. **Come DSS:** DSS rifiuta sempre SHA3-224 («Not referenced in ETSI/SOGIS») e
+non nomina SHA-512/224, e la Tabella 1 di TS 119 312, che «shall be used» (§5.1), non li contiene: qui sono rifiutati in
+ogni giorno, anche se hanno la resistenza di SHA-224 (112 bit). Non si segue il 2025
 di ECCG «Deprecated ACM mechanisms» v1.0 (scritto per chi sviluppa e valuta prodotti da certificare; «should not be interpreted as an official blacklist») né il «< 2026-01-01»
 dell'allegato D, informativo, di TS 119 312: prevalgono la Tabella 1, normativa, e DSS, come per RSA nella regola 6.
-**Non fatto:** il passaggio di `at` nei lavori che chiamano `weak_token_signature` (banco-certo, omega-cra-evol) è di
-ogni lavoro, alla copia della 0.8.0.
+**Più severo di DSS, dichiarato:** la politica predefinita di DSS ha `UpdateDate="2026-11-01"` e
+`LevelAfterUpdate="WARN"`: dal 2029-01-01 dà un avviso, non un rifiuto (lo stesso per RSA da 1900 a 2999 bit, regola 6);
+qui da quel giorno è un motivo.
+**Non fatto:** il passaggio di `at` nei lavori che chiamano `weak_token_signature` è di ogni lavoro, alla copia della
+0.8.0. Chiamanti contati il 21/12/2026: banco-certo (`bancocerto/witness.py`), omega-cra-evol
+(`omega_cra_evol/time_anchor.py`), ap2-evidence-pack (`ap2_evidence.py`), omega-evidence (`omega_evidence/_tsa_keyid.py`);
+nei rami di lavoro anche agent-payment-chain (`apc_registry.py`), omega-supply-evidence (`omega_supply/legalita/marca.py`),
+omega-spacewatch (`anchor_time.py`), omega-health-companion (`verbale_probatorio.py`).

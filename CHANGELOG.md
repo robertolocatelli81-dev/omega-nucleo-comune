@@ -19,7 +19,7 @@
     1024 to 1899 bits before 2019-10-01; every RSA exponent odd, 2^16 < e < 2^256; anything else on no day. FRP256v1,
     agreed, is refused: OpenSSL 3.0.22 and `cryptography` 50.0.1 do not read it. The key is read from the DER with the
     reader of rule 5: no dependency, no clock.
-  - `nucleo/registry.py`: `KEY_SIZES` and `key_size_until(family, bits)`, the days of the RSA sizes. Compared with EU
+  - `nucleo/registry.py`: `KEY_SIZES` and `key_size_until(family, bits)`, the days of the RSA sizes (and, below, of the digests of rule 5). Compared with EU
     DSS 6.5.2 (`constraint.xml`): the same days from 1024 to 2999 bits; no end for 3000 bits or more (DSS: 2035-01-01
     for RSA); nothing under 1024 bits; secp256k1 and the curves not agreed refused; EdDSA, ML-DSA and SLH-DSA taken.
   - `admitted_certificates(pem, at=)` and `token_with_admitted_certificates(reply, at=)`: the certificates of a file,
@@ -45,19 +45,21 @@
 - Security, rule 5 of "A check by openssl": the digests of 224 bits of a token's signature have a day.
   `weak_token_signature(reply, at=)` takes the day `at` ("YYYY-MM-DD", the day of the check or of a proof of
   existence), by name and required, as `path_key_problem`: a call without it (0.5.0 to 0.7.0) is a TypeError, so each
-  work that copies 0.8.0 passes it. SHA-224, SHA-512/224 and SHA3-224 are admitted before 2029-01-01 and a reason from
-  that day ("... made over SHA-224 (SignerInfo digestAlgorithm), admitted before 2029-01-01"); up to 0.7.0 they were
-  admitted on every day. The other seven digests of `SIGNER_DIGESTS` have no day. `SIGNER_DIGESTS` is now a dict,
+  work that copies 0.8.0 passes it. SHA-224 is admitted before 2029-01-01 and a reason from
+  that day ("... made over SHA-224 (SignerInfo digestAlgorithm), admitted before 2029-01-01"); SHA-512/224 and SHA3-224
+  are a reason on every day ("... admitted on no day"); up to 0.7.0 the three were admitted on every day. The other seven digests of `SIGNER_DIGESTS` have no day. `SIGNER_DIGESTS` is now a dict,
   identifier -> (name, bits), with the same ten identifiers; the days are in `registry.KEY_SIZES`, with those of RSA.
   Sources: ETSI TS 119 312 V2.1.1 (2026-06), Table 1 (SHA-224 L[2028]) and clause 7.3, Table 4 (sha224-with-rsa L[2028]); EU
-  DSS 6.5.2 `constraint.xml` (SHA224, 2029-01-01). Not the year 2025 of ECCG "Deprecated ACM mechanisms" v1.0, nor the
-  "< 2026-01-01" of the informative Annex D of TS 119 312: README.md says why. SHA-512/224 and SHA3-224, which TS 119
-  312 does not list and DSS's default policy refuses, have the day of SHA-224 (112 bits against collisions, as SHA-224).
+  DSS 6.5.2 `constraint.xml` (SHA224, 2029-01-01; after its `UpdateDate` 2026-11-01 DSS's default policy only warns
+  from that day, `LevelAfterUpdate="WARN"`: here the day is a reason). Not the year 2025 of ECCG "Deprecated ACM mechanisms" v1.0, nor the
+  "< 2026-01-01" of the informative Annex D of TS 119 312: README.md says why. SHA-512/224 and SHA3-224 are not in Table 1 of TS 119
+  312, whose list "shall be used" (clause 5.1), and DSS's default policy refuses them: here too, on every day.
   Tests: `TokenSignature.test_the_digests_of_224_bits_have_a_day` (the three on 1970-01-01, 2026-12-21, 2028-12-31
   taken, on 2029-01-01, 2029-01-02, 9999-12-31 refused; the seven others taken on every day, SHA-256 the control; a
   weak digest and a dated one in two SignerInfos, in both orders), `test_the_day_is_a_day`, the exact
-  `SIGNER_DIGESTS` in `test_the_list_of_digests_is_closed`, `KeySizes.test_the_days_of_the_digests`; every test of
-  `TokenSignature` fails on ddeb7c1 (`at` is not taken there), and there the three digests gave None. Mechanical
+  `SIGNER_DIGESTS` in `test_the_list_of_digests_is_closed`, `KeySizes.test_the_days_of_the_digests`; on ddeb7c1 eight
+  of the nine tests of `TokenSignature` fail (`at` is not taken there; `test_der_lengths_in_their_shortest_form_only`
+  passes) and the three digests gave None. Mechanical
   mutants of the new lines of nucleo/openssl.py and nucleo/registry.py (130): all fail a test but 33, 32 in comments
   and docstrings and one that changes no answer (`return None or (...)`).
 - `nucleo/ed25519_order.py`: with PyNaCl installed, `key_problem` answers None without the multiplication by L for a

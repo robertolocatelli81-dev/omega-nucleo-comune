@@ -541,7 +541,7 @@ class TokenSignature(unittest.TestCase):
     def test_the_list_of_digests_is_closed(self):
         """SHA-2 and SHA-3 pass; any other identifier is a reason, by its number. On f01c9a1 each of the seven gave
         None, and openssl reads the first three as SHA-1, MD5 and MD4"""
-        for n in range(1, 11):
+        for n in (1, 2, 3, 4, 6, 8, 9, 10):   # 0.8.0: SHA-512/224 (5) and SHA3-224 (7) on no day, below
             for sid in (0x30, 0x80):
                 self.assertIsNone(O.weak_token_signature(_reply("60864801650304020%x" % n, sid), at=AT), n)
         self.assertEqual(len(O.SIGNER_DIGESTS), 10)
@@ -560,9 +560,16 @@ class TokenSignature(unittest.TestCase):
                                  "the token's signature is made over the algorithm %s (SignerInfo digestAlgorithm)" % dotted)
 
     def test_the_digests_of_224_bits_have_a_day(self):
-        """0.8.0: SHA-224, SHA-512/224 and SHA3-224 before 2029-01-01 (ETSI TS 119 312 V2.1.1 Table 1 L[2028], EU DSS
-        6.5.2), the other seven on every day. On ddeb7c1 the three gave None on every day, and `at` was not taken"""
-        for n, name in ((4, "SHA-224"), (5, "SHA-512/224"), (7, "SHA3-224")):
+        """0.8.0: SHA-224 before 2029-01-01 (ETSI TS 119 312 V2.1.1 Table 1 L[2028], EU DSS 6.5.2), SHA-512/224 and
+        SHA3-224 on no day (not in that Table 1; DSS refuses them), the other seven on every day. On ddeb7c1 the three
+        gave None on every day, and `at` was not taken"""
+        for n, name in ((5, "SHA-512/224"), (7, "SHA3-224")):
+            for sid in (0x30, 0x80):
+                for at in ("1970-01-01", "2026-12-21", "2028-12-31", "9999-12-31"):
+                    self.assertEqual(O.weak_token_signature(_reply("60864801650304020%x" % n, sid), at=at),
+                                     "the token's signature is made over %s (SignerInfo digestAlgorithm), admitted "
+                                     "on no day" % name, (name, at))
+        for n, name in ((4, "SHA-224"),):
             oid = "60864801650304020%x" % n
             for sid in (0x30, 0x80):
                 for at in ("1970-01-01", "2026-12-21", "2028-12-31"):

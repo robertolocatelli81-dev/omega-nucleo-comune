@@ -14,7 +14,7 @@ Version 0.8.0. Standard library only (PyNaCl 1.6.2 or later, when installed, mak
 | `nucleo/openssl.py` | `run_openssl(args, env=, timeout=)`: openssl's answer, or `NotRun`; `anchors_above(...)`; `CHAIN`: the options of a chain check (`LOOSE`, 0.8.0: rule 2 alone, for certificates rule 6 has judged); `weak_token_signature(reply, at=)`, `SIGNER_DIGESTS` (0.5.0; `at` and the day of the digests of 224 bits, 0.8.0); `path_key_problem(certs, at=)`, `admitted_certificates(pem, at=)`, `token_with_admitted_certificates(reply, at=)`, `KEY_REASONS`, `ADMITTED` (0.8.0). Rule "A check by openssl" below |
 | `nucleo/mldsa.py` | `mldsa_private_class(level)`: the private key class of `cryptography` for ML-DSA-44, -65 or -87 when the ALGORITHM is there, else None: the module `mldsa` can be there without it (the Linux wheel of 47.0.0) |
 | `nucleo/isolation.py` | `run_isolation_test(argv_a, argv_b, env=, rounds=2000, wrapper_a=, wrapper_b=)`, `play(ask_a, ask_b)`, `chsh_statistic(records)`: do two parties pass information while they answer? Rule "Isolation by CHSH" below |
-| `nucleo/registry.py` | `DEFAULT` (`omega-registry/1`), `Registry.signature_status(name, year)`, `allowed_until(name)`, `hash_function(name)`, `time_source_role(kind)`, `extended(version, ...)` (0.6.0): the closed, versioned lists of signature algorithms, hash functions and sources of time; `KEY_SIZES`, `key_size_until(family, bits)` (0.8.0): the days of the RSA keys of a certificate path. Rule "Algorithms and sources of time" below |
+| `nucleo/registry.py` | `DEFAULT` (`omega-registry/1`), `Registry.signature_status(name, year)`, `allowed_until(name)`, `hash_function(name)`, `time_source_role(kind)`, `extended(version, ...)` (0.6.0): the closed, versioned lists of signature algorithms, hash functions and sources of time; `KEY_SIZES`, `key_size_until(family, bits)` (0.8.0): the days of the RSA keys of a certificate path and of the digests of a token's signature. Rule "Algorithms and sources of time" below |
 | `nucleo/longterm.py` | `time_window(not_before, not_after)`, `verify_renewal(text, digest_of, check_stamp, now)`, `next_imprint(...)`, `append_link(...)` (0.6.0): a window of time, and the chain of time-stamps that keeps its upper bound when algorithms age (format `omega-renewal/1`). Rule "A window of time and its renewal" below |
 | `nucleo/bell_beacon.py` | `verify_strand(text, pinned=)`, `verify_tixel(text, strand)`, `verify_run(strand, texts)`, `not_before(...)`, `CURBY_CHAINS` (0.6.0): offline check of the records of a Twine beacon such as CURBy. Rule "A Twine beacon" below |
 | `nucleo/canonical.py` | `canonical_json_sorted_ascii` (the form of the current formats, NaN refused) and `canonical_json_jcs` (RFC 8785) |
@@ -104,10 +104,10 @@ work adds a new beacon, a new time-stamp kind or a new algorithm without a chang
 the registry it was written under. A change of a year (an algorithm found weak sooner) is a new version of this core,
 with its date and source.
 
-Key sizes (0.8.0). `KEY_SIZES` gives, for the RSA keys (`RSA`, `RSA-PSS`) of a certificate path, the first day on which
-a size is no longer reliable (None: no such day), and `key_size_until(family, bits)` reads it (`NEVER` under 1024 bits;
-another family is `unknown_algorithm`). It is one table of this version of the core, outside the versions of `extended`; rule 6 of "A
-check by openssl" uses it, and says where the days come from.
+Key sizes (0.8.0). `KEY_SIZES` gives, for the RSA keys (`RSA`, `RSA-PSS`) of a certificate path and for the ten digests
+of a token's signature (`SHA-224` ... `SHA3-512`, rule 5), the first day on which a size is no longer reliable (None: no such day), and `key_size_until(family, bits)` reads it (`NEVER` under 1024 bits;
+another family is `unknown_algorithm`). It is one table of this version of the core, outside the versions of `extended`; rules 5 and 6 of "A
+check by openssl" use it, and says where the days come from.
 
 ## A window of time and its renewal (rule of version 0.6.0, format `omega-renewal/1`)
 
@@ -263,7 +263,7 @@ it after reading), floats as Python floats.
    identifiers, each with its name) is a reason, and so is one it cannot read. MD2, MD4, MD5 and SHA-1 are named; anything else is named by
    its identifier, because openssl reads sha1WithRSAEncryption written there as SHA-1 and md5WithRSAEncryption as MD5
    and verifies the token (measured with OpenSSL 3.0.22 on 2026-12-17).
-   - The digests of 224 bits, SHA-224, SHA-512/224 and SHA3-224, are legacy (0.8.0): admitted on a day `at`
+   - SHA-224 is legacy (0.8.0): admitted on a day `at`
      ("YYYY-MM-DD", the day of the check or of a proof of existence, as in rule 6) before 2029-01-01, a reason from that
      day. A token signed over SHA-224 is thus taken up to 2028-12-31; from 2029-01-01 it passes only with a proof of
      existence from before that day: under ETSI EN 319 102-1 V1.4.1 (2024-06), clause 5.2.8.4.1, the answer is then
@@ -271,8 +271,13 @@ it after reading), floats as Python floats.
      The days are `registry.KEY_SIZES`, the table of the days of RSA, read by `registry.key_size_until`.
    - Sources, read on 2026-12-21. ETSI TS 119 312 V2.1.1 (2026-06), clause 5.1, Table 1: SHA-224 "L[2028]", a legacy
      mechanism phased out no later than 2028-12-31 (clause 3.4, "L[yyyy]"); clause 7.3, Table 4: sha224-with-rsa "L[2028]". EU DSS 6.5.2,
-     `constraint.xml`, `AlgoExpirationDate`: `<Algo Date="2029-01-01">SHA224</Algo>`. Our day is that of DSS and of
-     Table 1 of TS 119 312. It is not the year 2025 of ECCG "Deprecated ACM mechanisms" version 1.0 (December 2026:
+     `constraint.xml`, `AlgoExpirationDate`: `<Algo Date="2029-01-01">SHA224</Algo>`; that element has
+     `UpdateDate="2026-11-01"` and `LevelAfterUpdate="WARN"`, so for a date after its update, as this one, DSS's default
+     policy gives a warning from that day, not a failure (DSS 6.5.2 cookbook, "AlgoExpirationDate";
+     `DigestAlgorithmAtValidationTimeCheck.getLevel`): here the day is a reason. TS 119 312 clause 3.4 adds three years to
+     the end dates of ECCG (2025 + 3), and the machine-readable file of V2.2.1 (ETSI forge, tag `v2.2.1` of 2026-12-08;
+     the document itself not yet on etsi.org on 2026-12-21) keeps SHA224 with the end 2029-01-01. Our day is that of DSS
+     and of Table 1 of TS 119 312. It is not the year 2025 of ECCG "Deprecated ACM mechanisms" version 1.0 (December 2026:
      "SHA-2 (h= 224 bits) (SHA-224, SHA-512/224)", end of the legacy period 2025): ACM is "primarily addressed to developers and
      evaluators" (section 1.1: the mechanisms "ready to be accepted by all national cybersecurity certification
      authorities"), that list says it "should not be interpreted as an official blacklist", and neither gives a day
@@ -281,10 +286,12 @@ it after reading), floats as Python floats.
      for RSA in rule 6, the normative Table 1 and DSS's default policy prevail. In Italy the guideline of ACN "Linee guida
      funzioni crittografiche - Funzioni di hash" version 1.1 (2026-05-12), section 6, does not recommend the versions of
      224 bits ("non sono raccomandate in via precauzionale") and gives no day for checking.
-   - SHA-512/224 and SHA3-224 are not in Table 1 of TS 119 312; DSS's default policy leaves SHA3-224 out ("Not
-     referenced in ETSI/SOGIS") and does not name SHA-512/224, so DSS refuses both on every day. Both have the 112 bits
-     of collision strength of SHA-224 (ACN version 1.1, Table 1), and ACM puts SHA-512/224 with SHA-224: here they have
-     the day of SHA-224, the same strength and the same day, and not a refusal on every day.
+   - SHA-512/224 and SHA3-224 are a reason on every day (0.8.0, "admitted on no day"). TS 119 312 clause 5.1 says
+     the list of Table 1 "shall be used", and neither is in it (nor in the machine-readable file of V2.2.1); DSS's
+     default policy leaves SHA3-224 out ("Not referenced in ETSI/SOGIS") and does not name SHA-512/224, so DSS refuses
+     both on every day too. They have the 112 bits of collision strength of SHA-224 (ACN version 1.1, Table 1), and the
+     ECCG list "Deprecated ACM mechanisms" puts SHA-512/224 with SHA-224, but where a written standard says what to do,
+     it is followed.
 6. **Every key of the path is admitted** (0.8.0). The key of every certificate of the path, the signer's, each
    intermediate's and the anchor's, is judged on the day `at` ("YYYY-MM-DD") the caller gives: the day of the check
    when there is no proof of existence, the day of the proof when there is one (with a renewal `omega-renewal/1`,
@@ -326,7 +333,8 @@ it after reading), floats as Python floats.
    brainpoolP256r1, P384r1 and P512r1 verify with OpenSSL 3.0.22 at `-auth_level 2` and with `cryptography` 50.0.1, and a
    root of the same name and another key is refused by both (measured).
    Compared with EU DSS 6.5.2, the validation library of the European Commission (LGPL-2.1; its default policy
-   `constraint.xml`, `Cryptographic` with `Level="FAIL"`; read, no code copied): the same days for RSA of 1024 to 2999
+   `constraint.xml`, `Cryptographic` with `Level="FAIL"`, but `LevelAfterUpdate="WARN"` for a date after its
+   `UpdateDate` 2026-11-01, as 2029-01-01 and 2035-01-01: there DSS warns, here it is a reason; read, no code copied): the same days for RSA of 1024 to 2999
    bits; DSS ends RSA of 3000 bits or more on 2035-01-01 and RSASSA-PSS never, here neither ends, as in ACM v3.0; DSS
    takes RSA of 786 to 1023 bits up to 2010-08-01, here never; DSS takes ECDSA by its size alone (256 bits or more,
    no date), so secp256k1 too, here only the agreed curves; DSS's default policy leaves EdDSA out ("Not referenced in
@@ -448,8 +456,9 @@ Where each function comes from and what changed: DIFFERENZE.md.
   since 0.3.0, `CHAIN` took a path with an RSA key of 1024 bits, and openssl takes one on secp256k1 at every level that takes P-256 (up to 3).
   Each work that checks a chain copies 0.8.0 and gives openssl the certificates `admitted_certificates` and
   `token_with_admitted_certificates` keep. Details: CHANGELOG.md.
-- Security: rule 5 of "A check by openssl", the digests of 224 bits (SHA-224, SHA-512/224, SHA3-224) of a token's
-  signature are admitted before 2029-01-01, as in EU DSS 6.5.2 and ETSI TS 119 312 V2.1.1; `weak_token_signature` takes
+- Security: rule 5 of "A check by openssl", SHA-224 as the digest of a token's
+  signature is admitted before 2029-01-01, SHA-512/224 and SHA3-224 on no day; SHA-224's day is the day of EU DSS 6.5.2 (whose default policy only warns from it) and of
+  ETSI TS 119 312 V2.1.1; `weak_token_signature` takes
   the day `at`, required. Each work that copies 0.8.0 passes it. Details: CHANGELOG.md.
 - `nucleo/ed25519_order.py`: with PyNaCl 1.6.2 or later installed, `key_problem` is faster. Details: CHANGELOG.md.
 

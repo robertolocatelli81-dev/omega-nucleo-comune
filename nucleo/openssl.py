@@ -14,7 +14,7 @@ import subprocess
 from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .programs import run_program, which_absolute
-from .registry import key_size_until
+from .registry import NEVER, key_size_until
 
 CHAIN = ("-auth_level", "2", "-propquery", "")   # for `verify` and `ts -verify`; rules 2 and 6 (level 1 until 0.7.0)
 LOOSE = ("-auth_level", "1", "-propquery", "")   # rule 2 alone: only on certificates rule 6 has judged, and its second run
@@ -124,8 +124,8 @@ def _oid(v: bytes) -> str:
 def weak_token_signature(reply: bytes, *, at: str) -> Optional[str]:
     """Rule 5: why the token's own signature is not taken, or None. A SignerInfo whose digestAlgorithm is not one of
     SIGNER_DIGESTS (MD2, MD4, MD5 and SHA-1 are named), or is one not admitted on the day `at` ("YYYY-MM-DD", the day of
-    the check or of a proof of existence: SHA-224, SHA-512/224 and SHA3-224 before 2029-01-01), is a reason, and so is a
-    token whose SignerInfos are not read as DER here. `reply` is a TimeStampResp
+    the check or of a proof of existence: SHA-224 before 2029-01-01, SHA-512/224 and SHA3-224 on no day), is a reason,
+    and so is a token whose SignerInfos are not read as DER here. `reply` is a TimeStampResp
     (RFC 3161 §2.4.2); a reply without a token is left to its status (None)."""
     _day(at)
     try:
@@ -151,6 +151,9 @@ def weak_token_signature(reply: bytes, *, at: str) -> Optional[str]:
                 return ("the token's signature is made over %s (SignerInfo digestAlgorithm)"
                         % WEAK_DIGESTS.get(oid, "the algorithm " + oid))
             until = key_size_until(*SIGNER_DIGESTS[oid])
+            if until == NEVER:
+                return ("the token's signature is made over %s (SignerInfo digestAlgorithm), admitted on no day"
+                        % SIGNER_DIGESTS[oid][0])
             if until is not None and at >= until:
                 return ("the token's signature is made over %s (SignerInfo digestAlgorithm), admitted before %s"
                         % (SIGNER_DIGESTS[oid][0], until))

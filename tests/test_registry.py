@@ -92,8 +92,8 @@ class KeySizes(unittest.TestCase):
     def test_the_days(self):
         self.assertEqual(R.KEY_SIZES, {"RSA": ((3000, None), (1900, "2029-01-01"), (1024, "2019-10-01")),
                                        "RSA-PSS": ((3000, None), (1900, "2029-01-01"), (1024, "2019-10-01")),
-                                       "SHA-224": ((224, "2029-01-01"),), "SHA-512/224": ((224, "2029-01-01"),),
-                                       "SHA3-224": ((224, "2029-01-01"),), "SHA-256": ((256, None),),
+                                       "SHA-224": ((224, "2029-01-01"),), "SHA-512/224": (),
+                                       "SHA3-224": (), "SHA-256": ((256, None),),
                                        "SHA-384": ((384, None),), "SHA-512": ((512, None),),
                                        "SHA-512/256": ((256, None),), "SHA3-256": ((256, None),),
                                        "SHA3-384": ((384, None),), "SHA3-512": ((512, None),)})
@@ -106,9 +106,10 @@ class KeySizes(unittest.TestCase):
 
     def test_the_days_of_the_digests(self):
         """0.8.0, rule 5: the digests of 224 bits before 2029-01-01 (ETSI TS 119 312 V2.1.1 Table 1, EU DSS 6.5.2)"""
-        for name in ("SHA-224", "SHA-512/224", "SHA3-224"):
-            self.assertEqual(R.key_size_until(name, 224), "2029-01-01", name)
-            self.assertEqual(R.key_size_until(name, 223), R.NEVER, name)
+        self.assertEqual(R.key_size_until("SHA-224", 224), "2029-01-01")
+        self.assertEqual(R.key_size_until("SHA-224", 223), R.NEVER)
+        for name in ("SHA-512/224", "SHA3-224"):   # not in Table 1 of TS 119 312, refused by DSS: on no day
+            self.assertEqual(R.key_size_until(name, 224), R.NEVER, name)
         for name, bits in (("SHA-256", 256), ("SHA-512/256", 256), ("SHA3-256", 256), ("SHA-384", 384),
                            ("SHA3-384", 384), ("SHA-512", 512), ("SHA3-512", 512)):
             self.assertIsNone(R.key_size_until(name, bits), name)
