@@ -87,17 +87,32 @@ class Lists(unittest.TestCase):
 
 
 class KeySizes(unittest.TestCase):
-    """0.8.0: the days of the RSA keys of a path (ECCG ACM v3.0, EU DSS 6.5.2)"""
+    """0.8.0: the days of the RSA keys of a path (ECCG ACM v3.0, EU DSS 6.5.2) and of the digests of a token"""
 
     def test_the_days(self):
         self.assertEqual(R.KEY_SIZES, {"RSA": ((3000, None), (1900, "2029-01-01"), (1024, "2019-10-01")),
-                                       "RSA-PSS": ((3000, None), (1900, "2029-01-01"), (1024, "2019-10-01"))})
+                                       "RSA-PSS": ((3000, None), (1900, "2029-01-01"), (1024, "2019-10-01")),
+                                       "SHA-224": ((224, "2029-01-01"),), "SHA-512/224": ((224, "2029-01-01"),),
+                                       "SHA3-224": ((224, "2029-01-01"),), "SHA-256": ((256, None),),
+                                       "SHA-384": ((384, None),), "SHA-512": ((512, None),),
+                                       "SHA-512/256": ((256, None),), "SHA3-256": ((256, None),),
+                                       "SHA3-384": ((384, None),), "SHA3-512": ((512, None),)})
         for family in ("RSA", "RSA-PSS"):
             for bits, want in ((1023, R.NEVER), (0, R.NEVER), (-1, R.NEVER), (1024, "2019-10-01"), (1899, "2019-10-01"),
                                (1900, "2029-01-01"), (2048, "2029-01-01"), (2999, "2029-01-01"), (3000, None),
                                (2 ** 20, None)):
                 self.assertEqual(R.key_size_until(family, bits), want, (family, bits))
         self.assertLess(R.NEVER, "1970-01-01")
+
+    def test_the_days_of_the_digests(self):
+        """0.8.0, rule 5: the digests of 224 bits before 2029-01-01 (ETSI TS 119 312 V2.1.1 Table 1, EU DSS 6.5.2)"""
+        for name in ("SHA-224", "SHA-512/224", "SHA3-224"):
+            self.assertEqual(R.key_size_until(name, 224), "2029-01-01", name)
+            self.assertEqual(R.key_size_until(name, 223), R.NEVER, name)
+        for name, bits in (("SHA-256", 256), ("SHA-512/256", 256), ("SHA3-256", 256), ("SHA-384", 384),
+                           ("SHA3-384", 384), ("SHA-512", 512), ("SHA3-512", 512)):
+            self.assertIsNone(R.key_size_until(name, bits), name)
+            self.assertEqual(R.key_size_until(name, bits - 1), R.NEVER, name)
 
     def test_what_is_outside_is_refused(self):
         for family in ("rsa", "RSA ", "ECDSA", "DSA", "", None, 1):

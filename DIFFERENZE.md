@@ -321,3 +321,15 @@ SLH-DSA, qui ammessi come in ACM v3.0 §5.2 (la Nota 52 chiede di combinare ML-D
 chiave ML-DSA da sola è ammessa nel cammino, la combinazione resta al lavoro).
 **Non fatto:** le date per dimensione non entrano nelle versioni di `extended` (una tabella della versione del nucleo);
 il ricalcolo nei lavori (copia della 0.8.0, filtri, `at`) è di ogni lavoro.
+
+## Digest della firma di una marca — `nucleo/openssl.py`, regola 5 (0.8.0, 21/12/2026)
+
+**Diverso dalla 0.5.0:** SHA-224, SHA-512/224 e SHA3-224 sono ammessi solo in un giorno `at` prima del 2029-01-01
+(ETSI TS 119 312 V2.1.1, Tabella 1, SHA-224 L[2028]; EU DSS 6.5.2, SHA224 2029-01-01); `at` è obbligatorio e per nome,
+come in `path_key_problem`; `SIGNER_DIGESTS` diventa un dizionario identificatore -> (nome, bit), le date stanno in
+`registry.KEY_SIZES`. **Diverso da DSS, dichiarato:** DSS rifiuta sempre SHA3-224 («Not referenced in ETSI/SOGIS») e
+non nomina SHA-512/224; qui hanno la data di SHA-224 (stessa resistenza alle collisioni, 112 bit). Non si segue il 2025
+di ECCG «Deprecated ACM mechanisms» v1.0 (scritto per chi sviluppa e valuta prodotti da certificare; «should not be interpreted as an official blacklist») né il «< 2026-01-01»
+dell'allegato D, informativo, di TS 119 312: prevalgono la Tabella 1, normativa, e DSS, come per RSA nella regola 6.
+**Non fatto:** il passaggio di `at` nei lavori che chiamano `weak_token_signature` (banco-certo, omega-cra-evol) è di
+ogni lavoro, alla copia della 0.8.0.

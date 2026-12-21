@@ -76,8 +76,12 @@ WEAK_DIGESTS = {"1.2.840.113549.2.2": "MD2", "1.2.840.113549.2.4": "MD4", "1.2.8
                 "1.3.14.3.2.26": "SHA-1"}
 # the digests a token's signature may be made over: a closed list, SHA-2 (FIPS 180-4) and SHA-3 (FIPS 202). Anything else
 # is a reason, a name of WEAK_DIGESTS or not: openssl also reads a signature identifier there as its digest
-# (sha1WithRSAEncryption as SHA-1, md5WithRSAEncryption as MD5; measured with OpenSSL 3.0.22 on 2026-12-17)
-SIGNER_DIGESTS = frozenset("2.16.840.1.101.3.4.2.%d" % n for n in range(1, 11))
+# (sha1WithRSAEncryption as SHA-1, md5WithRSAEncryption as MD5; measured with OpenSSL 3.0.22 on 2026-12-17).
+# identifier -> (name, bits): the name and bits of registry.KEY_SIZES, which give the day each is admitted until (0.8.0)
+SIGNER_DIGESTS = {"2.16.840.1.101.3.4.2.%d" % n: v for n, v in (
+    (1, ("SHA-256", 256)), (2, ("SHA-384", 384)), (3, ("SHA-512", 512)), (4, ("SHA-224", 224)),
+    (5, ("SHA-512/224", 224)), (6, ("SHA-512/256", 256)), (7, ("SHA3-224", 224)), (8, ("SHA3-256", 256)),
+    (9, ("SHA3-384", 384)), (10, ("SHA3-512", 512)))}
 
 
 def _der_items(buf: bytes) -> List[Tuple[int, bytes]]:
@@ -117,11 +121,13 @@ def _oid(v: bytes) -> str:
     return ".".join(str(a) for a in [first, arcs[0] - 40 * first] + arcs[1:])
 
 
-def weak_token_signature(reply: bytes) -> Optional[str]:
+def weak_token_signature(reply: bytes, *, at: str) -> Optional[str]:
     """Rule 5: why the token's own signature is not taken, or None. A SignerInfo whose digestAlgorithm is not one of
-    SIGNER_DIGESTS (MD2, MD4, MD5 and SHA-1 are named) is a reason, and so is a token whose SignerInfos are not read as
-    DER here. `reply` is a TimeStampResp
+    SIGNER_DIGESTS (MD2, MD4, MD5 and SHA-1 are named), or is one not admitted on the day `at` ("YYYY-MM-DD", the day of
+    the check or of a proof of existence: SHA-224, SHA-512/224 and SHA3-224 before 2029-01-01), is a reason, and so is a
+    token whose SignerInfos are not read as DER here. `reply` is a TimeStampResp
     (RFC 3161 §2.4.2); a reply without a token is left to its status (None)."""
+    _day(at)
     try:
         top = _der_items(bytes(reply))
         if len(top) != 1 or top[0][0] != 0x30:
@@ -144,6 +150,10 @@ def weak_token_signature(reply: bytes) -> Optional[str]:
             if oid not in SIGNER_DIGESTS:
                 return ("the token's signature is made over %s (SignerInfo digestAlgorithm)"
                         % WEAK_DIGESTS.get(oid, "the algorithm " + oid))
+            until = key_size_until(*SIGNER_DIGESTS[oid])
+            if until is not None and at >= until:
+                return ("the token's signature is made over %s (SignerInfo digestAlgorithm), admitted before %s"
+                        % (SIGNER_DIGESTS[oid][0], until))
     except ValueError:
         return "the token's SignerInfo is not read"
     return None

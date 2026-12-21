@@ -11,7 +11,7 @@ Version 0.8.0. Standard library only (PyNaCl 1.6.2 or later, when installed, mak
 | `nucleo/programs.py` | `which_absolute(name)`: a program of an absolute PATH folder (on Windows one that names its drive), never the current folder; `run_program(argv, env=, timeout=)`: no shell (on Windows a `.bat` or `.cmd` file is refused: the system would run it through `cmd.exe`), the environment given and nothing else, stdin empty |
 | `nucleo/files.py` | `create_exclusive`, `create_private`, `private_tmpdir`: a random name, `O_CREAT\|O_EXCL\|O_NOFOLLOW`, at most 64 tries and only on a name already taken; on Windows the access list of the owner alone, and a name the system reserves is refused; `read_regular(path, limit)` (0.7.0): the bytes of a regular file of at most `limit` bytes, a FIFO, a device or a folder refused without blocking, a file whose size or modification time changes while read refused (`ReadRefused`) |
 | `nucleo/jsonio.py` | `json_loads_strict(s, max_depth=512)`: the loader for data from outside, under the rule "Strict JSON" below; `json_loads_bounded(s, max_depth=512)`: nesting refused by a linear scan before the parser, the same bound on every Python, every encoding json.loads reads and wherever the caller stands in its stack (no other rule: duplicates, NaN, a BOM in bytes pass as in json.loads) |
-| `nucleo/openssl.py` | `run_openssl(args, env=, timeout=)`: openssl's answer, or `NotRun`; `anchors_above(...)`; `CHAIN`: the options of a chain check (`LOOSE`, 0.8.0: rule 2 alone, for certificates rule 6 has judged); `weak_token_signature(reply)`, `SIGNER_DIGESTS` (0.5.0); `path_key_problem(certs, at=)`, `admitted_certificates(pem, at=)`, `token_with_admitted_certificates(reply, at=)`, `KEY_REASONS`, `ADMITTED` (0.8.0). Rule "A check by openssl" below |
+| `nucleo/openssl.py` | `run_openssl(args, env=, timeout=)`: openssl's answer, or `NotRun`; `anchors_above(...)`; `CHAIN`: the options of a chain check (`LOOSE`, 0.8.0: rule 2 alone, for certificates rule 6 has judged); `weak_token_signature(reply, at=)`, `SIGNER_DIGESTS` (0.5.0; `at` and the day of the digests of 224 bits, 0.8.0); `path_key_problem(certs, at=)`, `admitted_certificates(pem, at=)`, `token_with_admitted_certificates(reply, at=)`, `KEY_REASONS`, `ADMITTED` (0.8.0). Rule "A check by openssl" below |
 | `nucleo/mldsa.py` | `mldsa_private_class(level)`: the private key class of `cryptography` for ML-DSA-44, -65 or -87 when the ALGORITHM is there, else None: the module `mldsa` can be there without it (the Linux wheel of 47.0.0) |
 | `nucleo/isolation.py` | `run_isolation_test(argv_a, argv_b, env=, rounds=2000, wrapper_a=, wrapper_b=)`, `play(ask_a, ask_b)`, `chsh_statistic(records)`: do two parties pass information while they answer? Rule "Isolation by CHSH" below |
 | `nucleo/registry.py` | `DEFAULT` (`omega-registry/1`), `Registry.signature_status(name, year)`, `allowed_until(name)`, `hash_function(name)`, `time_source_role(kind)`, `extended(version, ...)` (0.6.0): the closed, versioned lists of signature algorithms, hash functions and sources of time; `KEY_SIZES`, `key_size_until(family, bits)` (0.8.0): the days of the RSA keys of a certificate path. Rule "Algorithms and sources of time" below |
@@ -255,13 +255,36 @@ it after reading), floats as Python floats.
    two certificates, when it holds any PEM block but `CERTIFICATE` / `X509 CERTIFICATE` (a `TRUSTED CERTIFICATE` can carry
    `openssl x509 -addreject`), when a `-----BEGIN` does not start its line, when openssl cannot load the file, and when no
    path reaches a root (256 paths are tried, at most) or the path is the whole file.
-5. **No token signed over MD5 or SHA-1** (0.5.0). `CHAIN` looks at the certificates, not at the token's own signature: a
+5. **No token signed over MD5 or SHA-1** (0.5.0; the digests of 224 bits have a day since 0.8.0). `CHAIN` looks at the
+   certificates, not at the token's own signature: a
    token of `openssl ts -reply` with `signer_digest = sha1` passes `ts -verify` with it (measured with OpenSSL 3.0.22 on
-   2026-12-17). Before `ts -verify` the work calls `weak_token_signature(reply)`; a reason refuses the token. It reads every
+   2026-12-17). Before `ts -verify` the work calls `weak_token_signature(reply, at=)`; a reason refuses the token. It reads every
    SignerInfo (RFC 5652 §5.3) as DER: a digestAlgorithm that is not SHA-2 or SHA-3 (`SIGNER_DIGESTS`, a closed list of ten
-   identifiers) is a reason, and so is one it cannot read. MD2, MD4, MD5 and SHA-1 are named; anything else is named by
+   identifiers, each with its name) is a reason, and so is one it cannot read. MD2, MD4, MD5 and SHA-1 are named; anything else is named by
    its identifier, because openssl reads sha1WithRSAEncryption written there as SHA-1 and md5WithRSAEncryption as MD5
    and verifies the token (measured with OpenSSL 3.0.22 on 2026-12-17).
+   - The digests of 224 bits, SHA-224, SHA-512/224 and SHA3-224, are legacy (0.8.0): admitted on a day `at`
+     ("YYYY-MM-DD", the day of the check or of a proof of existence, as in rule 6) before 2029-01-01, a reason from that
+     day. A token signed over SHA-224 is thus taken up to 2028-12-31; from 2029-01-01 it passes only with a proof of
+     existence from before that day: under ETSI EN 319 102-1 V1.4.1 (2024-06), clause 5.2.8.4.1, the answer is then
+     INDETERMINATE, CRYPTO_CONSTRAINTS_FAILURE_NO_POE, not "not valid". The other seven digests are admitted on every day.
+     The days are `registry.KEY_SIZES`, the table of the days of RSA, read by `registry.key_size_until`.
+   - Sources, read on 2026-12-21. ETSI TS 119 312 V2.1.1 (2026-06), clause 5.1, Table 1: SHA-224 "L[2028]", a legacy
+     mechanism phased out no later than 2028-12-31 (clause 3.4, "L[yyyy]"); clause 7.3, Table 4: sha224-with-rsa "L[2028]". EU DSS 6.5.2,
+     `constraint.xml`, `AlgoExpirationDate`: `<Algo Date="2029-01-01">SHA224</Algo>`. Our day is that of DSS and of
+     Table 1 of TS 119 312. It is not the year 2025 of ECCG "Deprecated ACM mechanisms" version 1.0 (December 2026:
+     "SHA-2 (h= 224 bits) (SHA-224, SHA-512/224)", end of the legacy period 2025): ACM is "primarily addressed to developers and
+     evaluators" (section 1.1: the mechanisms "ready to be accepted by all national cybersecurity certification
+     authorities"), that list says it "should not be interpreted as an official blacklist", and neither gives a day
+     for checking what was signed before. The informative Annex D of TS 119 312, Table D.1,
+     suggests "< 2026-01-01" for SHA-224 when validating in the past, as Table D.2 does for RSA under 3000 bits: here, as
+     for RSA in rule 6, the normative Table 1 and DSS's default policy prevail. In Italy the guideline of ACN "Linee guida
+     funzioni crittografiche - Funzioni di hash" version 1.1 (2026-05-12), section 6, does not recommend the versions of
+     224 bits ("non sono raccomandate in via precauzionale") and gives no day for checking.
+   - SHA-512/224 and SHA3-224 are not in Table 1 of TS 119 312; DSS's default policy leaves SHA3-224 out ("Not
+     referenced in ETSI/SOGIS") and does not name SHA-512/224, so DSS refuses both on every day. Both have the 112 bits
+     of collision strength of SHA-224 (ACN version 1.1, Table 1), and ACM puts SHA-512/224 with SHA-224: here they have
+     the day of SHA-224, the same strength and the same day, and not a refusal on every day.
 6. **Every key of the path is admitted** (0.8.0). The key of every certificate of the path, the signer's, each
    intermediate's and the anchor's, is judged on the day `at` ("YYYY-MM-DD") the caller gives: the day of the check
    when there is no proof of existence, the day of the proof when there is one (with a renewal `omega-renewal/1`,
@@ -425,6 +448,9 @@ Where each function comes from and what changed: DIFFERENZE.md.
   since 0.3.0, `CHAIN` took a path with an RSA key of 1024 bits, and openssl takes one on secp256k1 at every level that takes P-256 (up to 3).
   Each work that checks a chain copies 0.8.0 and gives openssl the certificates `admitted_certificates` and
   `token_with_admitted_certificates` keep. Details: CHANGELOG.md.
+- Security: rule 5 of "A check by openssl", the digests of 224 bits (SHA-224, SHA-512/224, SHA3-224) of a token's
+  signature are admitted before 2029-01-01, as in EU DSS 6.5.2 and ETSI TS 119 312 V2.1.1; `weak_token_signature` takes
+  the day `at`, required. Each work that copies 0.8.0 passes it. Details: CHANGELOG.md.
 - `nucleo/ed25519_order.py`: with PyNaCl 1.6.2 or later installed, `key_problem` is faster. Details: CHANGELOG.md.
 
 ## 0.7.0 (dated 2026-12-20, the day of its last changes; released when the tag `v0.7.0` has its GitHub release)

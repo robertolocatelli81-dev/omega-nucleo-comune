@@ -465,7 +465,7 @@ class RealTokens(unittest.TestCase):
     def check(self, kind, token, hash_name, imprint):
         with open(self.p("in.tsr"), "wb") as f:
             f.write(token)
-        if O.weak_token_signature(token) is not None:
+        if O.weak_token_signature(token, at="2026-12-21") is not None:
             return None
         got = O.run_openssl(["ts", "-verify", *O.CHAIN, "-digest", imprint.hex(), "-in", self.p("in.tsr"),
                              "-CAfile", self.p("root.crt")], env=dict(os.environ), timeout=120)

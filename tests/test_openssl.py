@@ -458,7 +458,7 @@ class Chains(unittest.TestCase):
             # on 2026-12-17 OpenSSL 4.1.0 (Windows runners) and the openssl of the macOS runners gave a token not
             # signed over SHA-1 when asked: there SHA-1 is written in the name of the digest, so the refusal is
             # asserted on every openssl, and the positive control below only where openssl did sign over SHA-1
-            signed_sha1 = md == "sha1" and O.weak_token_signature(reply) is not None
+            signed_sha1 = md == "sha1" and O.weak_token_signature(reply, at=AT) is not None
             if md == "sha1":
                 # which case ran is written in the log; where NUCLEO_REQUIRE_SHA1_TOKEN is set (the Linux runners of
                 # the CI) a token not signed over SHA-1 is a failure, so the positive controls cannot be lost unseen
@@ -467,7 +467,7 @@ class Chains(unittest.TestCase):
                                 "openssl did not sign the token over SHA-1")
             if md == "sha1" and not signed_sha1:
                 reply = _with_digest_oid(reply, "2b0e03021a")
-            self.assertEqual(O.weak_token_signature(reply), why, md)
+            self.assertEqual(O.weak_token_signature(reply, at=AT), why, md)
             if md == "sha1":
                 # the same token with sha1WithRSAEncryption written where the digest is named (the SignerInfo and
                 # digestAlgorithms, which no signature covers): openssl verifies it as SHA-1. None on f01c9a1
@@ -486,7 +486,7 @@ class Chains(unittest.TestCase):
                     self.assertTrue(took or (b"unsupported" in got.stderr and b"(sha1WithRSAEncryption" in got.stderr),
                                     got.stderr)
                     sys.stderr.write("alias taken by openssl: %s ... " % ("yes" if took else "no, unsupported"))
-                self.assertEqual(O.weak_token_signature(alias),
+                self.assertEqual(O.weak_token_signature(alias, at=AT),
                                  "the token's signature is made over the algorithm 1.2.840.113549.1.1.5 "
                                  "(SignerInfo digestAlgorithm)")
                 if took:
@@ -531,7 +531,7 @@ class TokenSignature(unittest.TestCase):
     def test_each_digest_and_both_sid_forms(self):
         for name, oid in self.OIDS.items():
             for sid in (0x30, 0x80):
-                why = O.weak_token_signature(_reply(oid, sid))
+                why = O.weak_token_signature(_reply(oid, sid), at=AT)
                 if name == "SHA-256":
                     self.assertIsNone(why)
                 else:
@@ -543,15 +543,64 @@ class TokenSignature(unittest.TestCase):
         None, and openssl reads the first three as SHA-1, MD5 and MD4"""
         for n in range(1, 11):
             for sid in (0x30, 0x80):
-                self.assertIsNone(O.weak_token_signature(_reply("60864801650304020%x" % n, sid)), n)
+                self.assertIsNone(O.weak_token_signature(_reply("60864801650304020%x" % n, sid), at=AT), n)
         self.assertEqual(len(O.SIGNER_DIGESTS), 10)
+        self.assertEqual(O.SIGNER_DIGESTS, {   # 0.8.0: each with the name and bits of registry.KEY_SIZES
+            "2.16.840.1.101.3.4.2.1": ("SHA-256", 256), "2.16.840.1.101.3.4.2.2": ("SHA-384", 384),
+            "2.16.840.1.101.3.4.2.3": ("SHA-512", 512), "2.16.840.1.101.3.4.2.4": ("SHA-224", 224),
+            "2.16.840.1.101.3.4.2.5": ("SHA-512/224", 224), "2.16.840.1.101.3.4.2.6": ("SHA-512/256", 256),
+            "2.16.840.1.101.3.4.2.7": ("SHA3-224", 224), "2.16.840.1.101.3.4.2.8": ("SHA3-256", 256),
+            "2.16.840.1.101.3.4.2.9": ("SHA3-384", 384), "2.16.840.1.101.3.4.2.10": ("SHA3-512", 512)})
         for dotted, oid in (("1.2.840.113549.1.1.5", "2a864886f70d010105"), ("1.2.840.113549.1.1.4", "2a864886f70d010104"),
                             ("1.2.840.113549.1.1.3", "2a864886f70d010103"), ("1.3.36.3.2.1", "2b24030201"),
                             ("1.2.840.10045.4.1", "2a8648ce3d0401"), ("2.16.840.1.101.3.4.2.11", "60864801650304020b"),
                             ("2.16.840.1.101.3.4.2.0", "608648016503040200")):
             for sid in (0x30, 0x80):
-                self.assertEqual(O.weak_token_signature(_reply(oid, sid)),
+                self.assertEqual(O.weak_token_signature(_reply(oid, sid), at=AT),
                                  "the token's signature is made over the algorithm %s (SignerInfo digestAlgorithm)" % dotted)
+
+    def test_the_digests_of_224_bits_have_a_day(self):
+        """0.8.0: SHA-224, SHA-512/224 and SHA3-224 before 2029-01-01 (ETSI TS 119 312 V2.1.1 Table 1 L[2028], EU DSS
+        6.5.2), the other seven on every day. On ddeb7c1 the three gave None on every day, and `at` was not taken"""
+        for n, name in ((4, "SHA-224"), (5, "SHA-512/224"), (7, "SHA3-224")):
+            oid = "60864801650304020%x" % n
+            for sid in (0x30, 0x80):
+                for at in ("1970-01-01", "2026-12-21", "2028-12-31"):
+                    self.assertIsNone(O.weak_token_signature(_reply(oid, sid), at=at), (name, at))
+                for at in ("2029-01-01", "2029-01-02", "9999-12-31"):
+                    self.assertEqual(O.weak_token_signature(_reply(oid, sid), at=at),
+                                     "the token's signature is made over %s (SignerInfo digestAlgorithm), admitted "
+                                     "before 2029-01-01" % name, (name, at))
+        for n in (1, 2, 3, 6, 8, 9, 10):   # the control: SHA-256 and the others, on every day
+            for at in ("1970-01-01", "2029-01-01", "9999-12-31"):
+                self.assertIsNone(O.weak_token_signature(_reply("60864801650304020%x" % n), at=at), (n, at))
+        for oid, (name, bits) in O.SIGNER_DIGESTS.items():   # every identifier has its day in the registry
+            self.assertEqual(O.weak_token_signature(_reply("60864801650304020%x" % int(oid.split(".")[-1])),
+                                                    at="9999-12-31") is None, O.key_size_until(name, bits) is None, oid)
+        # a weak digest after a dated one, and the other way round: the first reason is given
+        si = lambda h: _tlv(0x30, _tlv(0x02, b"\x01") + _tlv(0x80, b"\x01") + _tlv(0x30, _tlv(0x06, bytes.fromhex(h))))  # noqa: E731
+        for first, second, want in (("608648016503040204", self.OIDS["MD5"], "SHA-224"),
+                                    (self.OIDS["MD5"], "608648016503040204", "MD5")):
+            sd = _tlv(0x30, _tlv(0x02, b"\x03") + _tlv(0x31, b"") + _tlv(0x30, b"") + _tlv(0x31, si(first) + si(second)))
+            both = _tlv(0x30, _tlv(0x30, _tlv(0x02, b"\x00")) + _tlv(0x30, _tlv(0x06, b"\x2a") + _tlv(0xA0, sd)))
+            self.assertIn(want, O.weak_token_signature(both, at="2029-01-01"))
+            self.assertIn("MD5", O.weak_token_signature(both, at="2028-12-31"))
+
+    def test_the_day_is_a_day(self):
+        """`at` as in rule 6: a day "YYYY-MM-DD" of the calendar from 1970, given by name; checked before the reply"""
+        good = _reply(self.OIDS["SHA-256"])
+        for at in ("2029-1-01", "2029-02-30", "1969-12-31", "2029-01-01T00:00:00", " 2029-01-01", "", "29-01-01"):
+            with self.assertRaises(ValueError, msg=at):
+                O.weak_token_signature(good, at=at)
+            with self.assertRaises(ValueError, msg=at):
+                O.weak_token_signature(b"", at=at)
+        for at in (None, 20290101, b"2029-01-01"):
+            with self.assertRaises(TypeError, msg=repr(at)):
+                O.weak_token_signature(good, at=at)
+        with self.assertRaises(TypeError):
+            O.weak_token_signature(good)   # the day is never assumed
+        with self.assertRaises(TypeError):
+            O.weak_token_signature(good, "2026-12-21")   # by name only
 
     def test_every_signer_info_is_read(self):
         good, weak = _reply(self.OIDS["SHA-256"]), _reply(self.OIDS["MD5"])
@@ -563,10 +612,10 @@ class TokenSignature(unittest.TestCase):
         sd = _tlv(0x30, _tlv(0x02, b"\x03") + _tlv(0x31, b"") + _tlv(0x30, b"") +
                   _tlv(0x31, si(self.OIDS["MD5"]) + si(self.OIDS["SHA-256"])))                # the weak one first
         first = _tlv(0x30, _tlv(0x30, _tlv(0x02, b"\x00")) + _tlv(0x30, _tlv(0x06, b"\x2a") + _tlv(0xA0, sd)))
-        self.assertIn("MD5", O.weak_token_signature(first))
-        self.assertIsNone(O.weak_token_signature(good))
-        self.assertIn("MD5", O.weak_token_signature(weak))
-        self.assertIn("MD5", O.weak_token_signature(both))
+        self.assertIn("MD5", O.weak_token_signature(first, at=AT))
+        self.assertIsNone(O.weak_token_signature(good, at=AT))
+        self.assertIn("MD5", O.weak_token_signature(weak, at=AT))
+        self.assertIn("MD5", O.weak_token_signature(both, at=AT))
 
     def test_what_is_not_read_is_a_reason(self):
         status = _tlv(0x30, _tlv(0x02, b"\x00"))
@@ -598,7 +647,7 @@ class TokenSignature(unittest.TestCase):
                     resp(_tlv(0x30, _tlv(0x02, b"\x01") + _tlv(0x80, b"\x01") + _tlv(0x30, _tlv(0x06, b"\x80\x01")))),
                     resp(_tlv(0x04, b"x")),                                     # SignerInfo not a SEQUENCE
                     b"", b"\x30", b"\x1f\x00"):
-            self.assertIsNotNone(O.weak_token_signature(bad), bad.hex())
+            self.assertIsNotNone(O.weak_token_signature(bad, at=AT), bad.hex())
 
     def test_der_lengths_in_their_shortest_form_only(self):
         self.assertEqual(O._der_items(b"\x04\x81\x80" + b"x" * 128), [(4, b"x" * 128)])
@@ -615,12 +664,12 @@ class TokenSignature(unittest.TestCase):
         for bad in ("", "2a86", "60864801650304028001", "8001"):
             with self.assertRaises(ValueError, msg=bad):
                 O._oid(bytes.fromhex(bad))
-            self.assertEqual(O.weak_token_signature(_reply(bad)), "the token's SignerInfo is not read", bad)
+            self.assertEqual(O.weak_token_signature(_reply(bad), at=AT), "the token's SignerInfo is not read", bad)
         for cut in (b"\x30\x81", b"\x30\x82\x01", b"\x30\x03\x30\x81"):
-            self.assertIsNotNone(O.weak_token_signature(cut), cut.hex())
+            self.assertIsNotNone(O.weak_token_signature(cut, at=AT), cut.hex())
 
     def test_a_rejection_without_a_token_is_left_to_its_status(self):
-        self.assertIsNone(O.weak_token_signature(_tlv(0x30, _tlv(0x30, _tlv(0x02, b"\x02")))))
+        self.assertIsNone(O.weak_token_signature(_tlv(0x30, _tlv(0x30, _tlv(0x02, b"\x02"))), at=AT))
 
 
 def _oid_der(dotted):

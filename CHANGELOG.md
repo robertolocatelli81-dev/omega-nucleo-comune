@@ -42,6 +42,24 @@
     are even where e must be odd; the text of an error (2); a bound of `at` written as "1970-0-01" or "1970-01-0",
     where `at` has two digits there and a month or day 00 is refused by the calendar (2); `NEVER` written as another
     text before "1970-01-01", where every `at` is from 1970 (5).
+- Security, rule 5 of "A check by openssl": the digests of 224 bits of a token's signature have a day.
+  `weak_token_signature(reply, at=)` takes the day `at` ("YYYY-MM-DD", the day of the check or of a proof of
+  existence), by name and required, as `path_key_problem`: a call without it (0.5.0 to 0.7.0) is a TypeError, so each
+  work that copies 0.8.0 passes it. SHA-224, SHA-512/224 and SHA3-224 are admitted before 2029-01-01 and a reason from
+  that day ("... made over SHA-224 (SignerInfo digestAlgorithm), admitted before 2029-01-01"); up to 0.7.0 they were
+  admitted on every day. The other seven digests of `SIGNER_DIGESTS` have no day. `SIGNER_DIGESTS` is now a dict,
+  identifier -> (name, bits), with the same ten identifiers; the days are in `registry.KEY_SIZES`, with those of RSA.
+  Sources: ETSI TS 119 312 V2.1.1 (2026-06), Table 1 (SHA-224 L[2028]) and clause 7.3, Table 4 (sha224-with-rsa L[2028]); EU
+  DSS 6.5.2 `constraint.xml` (SHA224, 2029-01-01). Not the year 2025 of ECCG "Deprecated ACM mechanisms" v1.0, nor the
+  "< 2026-01-01" of the informative Annex D of TS 119 312: README.md says why. SHA-512/224 and SHA3-224, which TS 119
+  312 does not list and DSS's default policy refuses, have the day of SHA-224 (112 bits against collisions, as SHA-224).
+  Tests: `TokenSignature.test_the_digests_of_224_bits_have_a_day` (the three on 1970-01-01, 2026-12-21, 2028-12-31
+  taken, on 2029-01-01, 2029-01-02, 9999-12-31 refused; the seven others taken on every day, SHA-256 the control; a
+  weak digest and a dated one in two SignerInfos, in both orders), `test_the_day_is_a_day`, the exact
+  `SIGNER_DIGESTS` in `test_the_list_of_digests_is_closed`, `KeySizes.test_the_days_of_the_digests`; every test of
+  `TokenSignature` fails on ddeb7c1 (`at` is not taken there), and there the three digests gave None. Mechanical
+  mutants of the new lines of nucleo/openssl.py and nucleo/registry.py (130): all fail a test but 33, 32 in comments
+  and docstrings and one that changes no answer (`return None or (...)`).
 - `nucleo/ed25519_order.py`: with PyNaCl installed, `key_problem` answers None without the multiplication by L for a
   key that libsodium's `crypto_core_ed25519_is_valid_point` takes (canonical, on the curve, not of small order, in the
   subgroup of order L); any other key is answered by the Python code, so the reason stays the one of 0.7.0. At import
