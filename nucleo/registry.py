@@ -69,7 +69,8 @@ NEVER = "0000-01-01"
 
 def key_size_until(family, bits):
     """The first day ("YYYY-MM-DD") on which a key, or a digest, of `family` and `bits` is no longer reliable, None when no
-    day is given, NEVER below the smallest size. A family outside KEY_SIZES is refused."""
+    day is given, NEVER below the smallest size (at every size when the family has none). A family outside KEY_SIZES is
+    refused."""
     if type(family) is not str or family not in KEY_SIZES:
         raise RegistryRefused("unknown_algorithm", "key family")
     if type(bits) is not int:

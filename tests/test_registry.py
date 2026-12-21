@@ -105,7 +105,8 @@ class KeySizes(unittest.TestCase):
         self.assertLess(R.NEVER, "1970-01-01")
 
     def test_the_days_of_the_digests(self):
-        """0.8.0, rule 5: the digests of 224 bits before 2029-01-01 (ETSI TS 119 312 V2.1.1 Table 1, EU DSS 6.5.2)"""
+        """0.8.0, rule 5: SHA-224 before 2029-01-01 (ETSI TS 119 312 V2.1.1 Table 1, EU DSS 6.5.2), SHA-512/224 and SHA3-224
+        on no day"""
         self.assertEqual(R.key_size_until("SHA-224", 224), "2029-01-01")
         self.assertEqual(R.key_size_until("SHA-224", 223), R.NEVER)
         for name in ("SHA-512/224", "SHA3-224"):   # not in Table 1 of TS 119 312, refused by DSS: on no day

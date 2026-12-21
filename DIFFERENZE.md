@@ -329,7 +329,9 @@ il ricalcolo nei lavori (copia della 0.8.0, filtri, `at`) è di ogni lavoro.
 come in `path_key_problem`; `SIGNER_DIGESTS` diventa un dizionario identificatore -> (nome, bit), le date stanno in
 `registry.KEY_SIZES`. **Come DSS:** DSS rifiuta sempre SHA3-224 («Not referenced in ETSI/SOGIS») e
 non nomina SHA-512/224, e la Tabella 1 di TS 119 312, che «shall be used» (§5.1), non li contiene: qui sono rifiutati in
-ogni giorno, anche se hanno la resistenza di SHA-224 (112 bit). Non si segue il 2025
+ogni giorno, anche se hanno la resistenza di SHA-224 (112 bit). **Diverso da DSS, dichiarato:** SHA-512/256, che
+neanche la Tabella 1 della V2.1.1 contiene e DSS non nomina, è ammesso in ogni giorno: il §5.2.1 della V2.1.1 lo nomina,
+ACM v3.0 lo accetta («A») e il file leggibile a macchina della V2.2.1 lo mette nella Tabella 1 come «R». Non si segue il 2025
 di ECCG «Deprecated ACM mechanisms» v1.0 (scritto per chi sviluppa e valuta prodotti da certificare; «should not be interpreted as an official blacklist») né il «< 2026-01-01»
 dell'allegato D, informativo, di TS 119 312: prevalgono la Tabella 1, normativa, e DSS, come per RSA nella regola 6.
 **Più severo di DSS, dichiarato:** la politica predefinita di DSS ha `UpdateDate="2026-11-01"` e

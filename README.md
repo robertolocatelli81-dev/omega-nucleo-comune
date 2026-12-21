@@ -105,9 +105,9 @@ the registry it was written under. A change of a year (an algorithm found weak s
 with its date and source.
 
 Key sizes (0.8.0). `KEY_SIZES` gives, for the RSA keys (`RSA`, `RSA-PSS`) of a certificate path and for the ten digests
-of a token's signature (`SHA-224` ... `SHA3-512`, rule 5), the first day on which a size is no longer reliable (None: no such day), and `key_size_until(family, bits)` reads it (`NEVER` under 1024 bits;
+of a token's signature (`SHA-224` ... `SHA3-512`, rule 5), the first day on which a size is no longer reliable (None: no such day), and `key_size_until(family, bits)` reads it (`NEVER` under the smallest size of a family, 1024 bits for RSA, and at every size for SHA-512/224 and SHA3-224;
 another family is `unknown_algorithm`). It is one table of this version of the core, outside the versions of `extended`; rules 5 and 6 of "A
-check by openssl" use it, and says where the days come from.
+check by openssl" use it, and say where the days come from.
 
 ## A window of time and its renewal (rule of version 0.6.0, format `omega-renewal/1`)
 
@@ -292,6 +292,9 @@ it after reading), floats as Python floats.
      both on every day too. They have the 112 bits of collision strength of SHA-224 (ACN version 1.1, Table 1), and the
      ECCG list "Deprecated ACM mechanisms" puts SHA-512/224 with SHA-224, but where a written standard says what to do,
      it is followed.
+   - SHA-512/256 is taken on every day, though it is not in Table 1 of V2.1.1 either and DSS's default policy does not
+     name it (here different from DSS): clause 5.2.1 of V2.1.1 names it ("SHA3-256 or SHA-512 should be used instead"),
+     ECCG ACM v3.0 agrees it ("A"), and the machine-readable file of V2.2.1 puts it in Table 1 as "R".
 6. **Every key of the path is admitted** (0.8.0). The key of every certificate of the path, the signer's, each
    intermediate's and the anchor's, is judged on the day `at` ("YYYY-MM-DD") the caller gives: the day of the check
    when there is no proof of existence, the day of the proof when there is one (with a renewal `omega-renewal/1`,

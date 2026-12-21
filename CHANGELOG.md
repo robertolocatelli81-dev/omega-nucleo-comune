@@ -54,14 +54,16 @@
   from that day, `LevelAfterUpdate="WARN"`: here the day is a reason). Not the year 2025 of ECCG "Deprecated ACM mechanisms" v1.0, nor the
   "< 2026-01-01" of the informative Annex D of TS 119 312: README.md says why. SHA-512/224 and SHA3-224 are not in Table 1 of TS 119
   312, whose list "shall be used" (clause 5.1), and DSS's default policy refuses them: here too, on every day.
-  Tests: `TokenSignature.test_the_digests_of_224_bits_have_a_day` (the three on 1970-01-01, 2026-12-21, 2028-12-31
-  taken, on 2029-01-01, 2029-01-02, 9999-12-31 refused; the seven others taken on every day, SHA-256 the control; a
+  Tests: `TokenSignature.test_the_digests_of_224_bits_have_a_day` (SHA-224 on 1970-01-01, 2026-12-21, 2028-12-31
+  taken, on 2029-01-01, 2029-01-02, 9999-12-31 refused; SHA-512/224 and SHA3-224 refused on 1970-01-01,
+  2026-12-21, 2028-12-31 and 9999-12-31; the seven others taken on every day, SHA-256 the control; a
   weak digest and a dated one in two SignerInfos, in both orders), `test_the_day_is_a_day`, the exact
   `SIGNER_DIGESTS` in `test_the_list_of_digests_is_closed`, `KeySizes.test_the_days_of_the_digests`; on ddeb7c1 eight
   of the nine tests of `TokenSignature` fail (`at` is not taken there; `test_der_lengths_in_their_shortest_form_only`
   passes) and the three digests gave None. Mechanical
-  mutants of the new lines of nucleo/openssl.py and nucleo/registry.py (130): all fail a test but 33, 32 in comments
-  and docstrings and one that changes no answer (`return None or (...)`).
+  mutants of the new lines of nucleo/openssl.py and nucleo/registry.py, counted before SHA-512/224 and SHA3-224 were
+  refused on every day (130): all fail a test but 33, 32 in comments and docstrings and one that changes no answer
+  (`return None or (...)`); the three mechanical mutants of the code lines of that change all fail a test.
 - `nucleo/ed25519_order.py`: with PyNaCl installed, `key_problem` answers None without the multiplication by L for a
   key that libsodium's `crypto_core_ed25519_is_valid_point` takes (canonical, on the curve, not of small order, in the
   subgroup of order L); any other key is answered by the Python code, so the reason stays the one of 0.7.0. At import
