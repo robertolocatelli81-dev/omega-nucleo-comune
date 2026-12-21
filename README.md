@@ -4,7 +4,7 @@ The common core of Roberto Locatelli's works. The works stay separate; the core 
 copies it into each of them (vendoring), with a manifest of sha256 digests: every work stays installable alone, with
 no new dependency, and its CI tells a copy that was changed or left behind.
 
-Version 0.7.0. Standard library only, Python >= 3.9, Linux, macOS and Windows. Licence Apache-2.0 (LICENSE, NOTICE).
+Version 0.7.0. Standard library only (PyNaCl, when installed, makes `ed25519_order.key_problem` faster; nothing needs it), Python >= 3.9, Linux, macOS and Windows. Licence Apache-2.0 (LICENSE, NOTICE).
 
 | Module | Functions |
 |---|---|
@@ -18,7 +18,7 @@ Version 0.7.0. Standard library only, Python >= 3.9, Linux, macOS and Windows. L
 | `nucleo/longterm.py` | `time_window(not_before, not_after)`, `verify_renewal(text, digest_of, check_stamp, now)`, `next_imprint(...)`, `append_link(...)` (0.6.0): a window of time, and the chain of time-stamps that keeps its upper bound when algorithms age (format `omega-renewal/1`). Rule "A window of time and its renewal" below |
 | `nucleo/bell_beacon.py` | `verify_strand(text, pinned=)`, `verify_tixel(text, strand)`, `verify_run(strand, texts)`, `not_before(...)`, `CURBY_CHAINS` (0.6.0): offline check of the records of a Twine beacon such as CURBy. Rule "A Twine beacon" below |
 | `nucleo/canonical.py` | `canonical_json_sorted_ascii` (the form of the current formats, NaN refused) and `canonical_json_jcs` (RFC 8785) |
-| `nucleo/ed25519_order.py` | `key_problem(pub)`, `r_problem(sig)`, `strict_problem(pub, sig, key_cache=None)` (0.7.0): an Ed25519 public key or R that RFC 8032 5.1.3 does not decode, or of small order, or a key of mixed order, named before the library's equation. Rule "Ed25519 keys and R" below |
+| `nucleo/ed25519_order.py` | `key_problem(pub)`, `r_problem(sig)`, `strict_problem(pub, sig, key_cache=None)` (0.7.0): an Ed25519 public key or R that RFC 8032 5.1.3 does not decode, or of small order, or a key of mixed order, named before the library's equation. Rule "Ed25519 keys and R" below. Unreleased (prototype): with PyNaCl installed, a key libsodium's `crypto_core_ed25519_is_valid_point` takes is answered without the multiplication by L (2000 keys: 2.80 s, 0.164 s with PyNaCl 1.6.2; one machine, 2026-12-21), after that function has answered as `key_problem` on four keys at import; any other key is answered by the Python code, with its reason |
 
 ## A Twine beacon (rule of version 0.6.0)
 

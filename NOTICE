@@ -56,3 +56,7 @@ are in their public repositories, reachable by hash, on branches that are not th
                       tests/test_units.py (0d8cee1, Apache-2.0).
 
 Where the sources differ from what is here, DIFFERENZE.md names each change and why.
+
+Optional, not included and not copied: PyNaCl (Apache-2.0), which carries libsodium (ISC). nucleo/ed25519_order.py
+calls crypto_core_ed25519_is_valid_point when PyNaCl is installed (libsodium src/libsodium/crypto_core/ed25519/
+core_ed25519.c, branch stable, read on 2026-12-21).

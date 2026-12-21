@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased: prototype (branch `prototipo-pynacl-20261221`)
+
+- `nucleo/ed25519_order.py`: with PyNaCl installed, `key_problem` answers None without the multiplication by L for a
+  key that libsodium's `crypto_core_ed25519_is_valid_point` takes (canonical, on the curve, not of small order, in the
+  subgroup of order L); any other key is answered by the Python code, so the reason stays the one of 0.7.0. At import
+  that function must answer as `key_problem` on four keys (the base point, a point of order 8, a key of mixed order,
+  an encoding with y >= p), else it is not used (`NATIVE` is None). Measured on 2026-12-21, one machine: 2000 keys in
+  2.80 s, 0.164 s with PyNaCl 1.6.2; the answers equal on the 3173 inputs of the test (every class, and three of a wrong length). Nothing needs PyNaCl.
+  Tests: `Native`, three (`NUCLEO_REQUIRE_NATIVE=1` turns the skip without PyNaCl into a failure).
+
 ## 0.7.0 — 2026-12-20
 
 - `nucleo/ed25519_order.py`, rule "Ed25519 keys and R" in README.md: `key_problem`, `r_problem`, `strict_problem`.

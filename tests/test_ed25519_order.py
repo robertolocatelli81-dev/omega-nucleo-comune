@@ -152,5 +152,74 @@ class WhyTheRulesExist(unittest.TestCase):
         self.assertEqual(eo.strict_problem(key, sig), "small_order_key")
 
 
+class Native(unittest.TestCase):
+    """PyNaCl (libsodium) when installed: a key it takes is answered None without the multiplication by L."""
+
+    @staticmethod
+    def _cases():
+        import hashlib
+        good = [eo.encode(eo.scalar_mul(int.from_bytes(hashlib.sha256(b"k%d" % i).digest(), "little") % eo.L, B))
+                for i in range(64)]
+        mixed = [eo.encode(eo.add(eo.decode(g), T)) for g in good[:8] for T in TORSION[1:]]
+        high = [y.to_bytes(32, "little") for y in range(eo.p, 2 ** 255)]
+        high += [(y | 1 << 255).to_bytes(32, "little") for y in range(eo.p, 2 ** 255)]
+        rand = [hashlib.sha256(b"r%d" % i).digest() for i in range(3000)]
+        short = [b"", GOOD[:31], GOOD + b"\0", bytearray(GOOD)]
+        return good + [eo.encode(B)] + OE_SMALL + OE_NOT_DECODABLE + mixed + high + rand + short
+
+    def _python_alone(self, k):
+        native, eo.NATIVE = eo.NATIVE, None
+        try:
+            return eo.key_problem(k)
+        finally:
+            eo.NATIVE = native
+
+    def test_the_native_answers_are_the_python_ones(self):
+        import os
+        if eo.NATIVE is None:
+            if os.environ.get("NUCLEO_REQUIRE_NATIVE") == "1":
+                self.fail("NUCLEO_REQUIRE_NATIVE=1 and no usable PyNaCl")
+            self.skipTest("PyNaCl not installed")
+        seen = set()
+        for k in self._cases():
+            want = self._python_alone(k)
+            seen.add(want)
+            self.assertEqual(eo.key_problem(k), want, k.hex())
+        self.assertEqual(seen, {None, "key_not_decodable", "small_order_key", "mixed_order_key"})
+
+    def test_a_library_that_answers_otherwise_is_not_used(self):
+        self.assertIsNone(eo._native_or_none(None))
+        self.assertIsNone(eo._native_or_none(lambda k: True))                        # takes everything
+        self.assertIsNone(eo._native_or_none(lambda k: eo.key_problem(k) in (None, "mixed_order_key")))   # takes mixed order
+        self.assertIsNone(eo._native_or_none(lambda k: eo.key_problem(k) in (None, "small_order_key")))   # takes small order
+        self.assertIsNone(eo._native_or_none(lambda k: int.from_bytes(k, "little") & ((1 << 255) - 1) >= eo.p
+                                             or eo.key_problem(k) is None))           # takes y >= p
+        no_subgroup = lambda k: eo.decode(k) is not None and not eo.is_neutral(eo.scalar_mul(8, eo.decode(k)))   # noqa: E731
+        self.assertIsNone(eo._native_or_none(no_subgroup))                             # no subgroup check
+        self.assertIsNone(eo._native_or_none(lambda k: 1 / 0))                         # raises
+        honest = lambda k: eo.key_problem(k) is None                                  # noqa: E731
+        self.assertIs(eo._native_or_none(honest), honest)
+
+    def test_at_import_a_library_that_answers_otherwise_is_not_used(self):
+        import sys
+        import types
+        fake = types.ModuleType("nacl.bindings")
+        fake.crypto_core_ed25519_is_valid_point = lambda k: eo.key_problem(k) in (None, "mixed_order_key")
+        saved = {n: sys.modules.get(n) for n in ("nacl", "nacl.bindings")}
+        sys.modules["nacl"], sys.modules["nacl.bindings"] = types.ModuleType("nacl"), fake
+        try:
+            spec = importlib.util.spec_from_file_location("eo_copy", eo.__file__)
+            copy = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(copy)
+        finally:
+            for n, m in saved.items():
+                if m is None:
+                    sys.modules.pop(n, None)
+                else:
+                    sys.modules[n] = m
+        self.assertIsNone(copy.NATIVE)
+        self.assertEqual(copy.key_problem(eo.encode(eo.add(eo.decode(GOOD), TORSION[1]))), "mixed_order_key")
+
+
 if __name__ == "__main__":
     unittest.main()
