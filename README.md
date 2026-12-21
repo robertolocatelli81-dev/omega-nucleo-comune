@@ -278,7 +278,10 @@ it after reading), floats as Python floats.
      HashML-DSA, HashSLH-DSA, SLH-DSA of 128 bits, an algorithm not named, a key not read.
    The days of RSA are `registry.KEY_SIZES`, read by `registry.key_size_until`. Sources, read on 2026-12-21: ECCG
    "Agreed Cryptographic Mechanisms" v3.0 (December 2026, published by ENISA), section 4.1 (RSA agreed with n >= 3000
-   and log2(e) > 16; 1900 to 2999 bits "not agreed", a deadline set on a national level, Note 32-LegacyRSA), the agreed
+   and log2(e) > 16; 1900 to 2999 bits "not agreed", a deadline set on a national level, Note 32-LegacyRSA; Italy sets
+   none: the technical rules of AgID, version 1.1, adopted by determination 121/2019, section 3.1, leave qualified
+   providers free to use the algorithms and key lengths "adeguati" to Regulation (EU) No 910/2014, Article 24(2)(e),
+   so the day 2029-01-01 above is that of EU DSS 6.5.2), the agreed
    elliptic curves of section 4.3 and the signature schemes of section 5.2 (EdDSA, ML-DSA, SLH-DSA at security levels 3
    and 5, Note 53; Note 52 asks that ML-DSA be combined with a classical scheme: here an ML-DSA key alone is admitted,
    as a key of the path, and the combination is the work's); the companion "Deprecated ACM mechanisms" version 1.0
