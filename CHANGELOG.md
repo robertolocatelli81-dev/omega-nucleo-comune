@@ -5,10 +5,13 @@
 - `nucleo/ed25519_order.py`: with PyNaCl installed, `key_problem` answers None without the multiplication by L for a
   key that libsodium's `crypto_core_ed25519_is_valid_point` takes (canonical, on the curve, not of small order, in the
   subgroup of order L); any other key is answered by the Python code, so the reason stays the one of 0.7.0. At import
-  that function must answer as `key_problem` on four keys (the base point, a point of order 8, a key of mixed order,
-  an encoding with y >= p), else it is not used (`NATIVE` is None). Measured on 2026-12-21, one machine: 2000 keys in
+  that function must answer as `key_problem` on 17 keys (the base point taken; the 8 points of order dividing 8, the
+  base point plus each of the 7 not neutral and an encoding with y >= p refused), else it is not used (`NATIVE` is
+  None): libsodium before 1.0.21 (PyNaCl up to 1.6.1, and PyNaCl built on such a system libsodium) takes B + (0, -1),
+  a key of mixed order (libsodium commit ad3004ec87, 2025-12-29), and is not used. Measured on 2026-12-21, one machine: 2000 keys in
   2.80 s, 0.164 s with PyNaCl 1.6.2; the answers equal on the 3173 inputs of the test (every class, and three of a wrong length). Nothing needs PyNaCl.
-  Tests: `Native`, three (`NUCLEO_REQUIRE_NATIVE=1` turns the skip without PyNaCl into a failure).
+  Tests: `Native`, four (`NUCLEO_REQUIRE_NATIVE=1` turns the skip without PyNaCl into a failure). CI: a step with
+  PyNaCl 1.6.2 (`NUCLEO_REQUIRE_NATIVE=1`) on every system, and one on Linux with PyNaCl 1.5.0, where `NATIVE` is None.
 
 ## 0.7.0 — 2026-12-20
 

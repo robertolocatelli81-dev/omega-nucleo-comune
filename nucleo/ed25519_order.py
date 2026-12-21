@@ -88,22 +88,26 @@ def is_neutral(P):
 
 
 def _native_or_none(valid):
-    """`valid` (libsodium's crypto_core_ed25519_is_valid_point) if it answers as key_problem on four keys known here:
-    the base point taken, a point of small order, a key of mixed order and an encoding with y >= p refused. An older or
-    different library that answers otherwise is not used (None): key_problem then works in Python alone."""
+    """`valid` (libsodium's crypto_core_ed25519_is_valid_point) if it answers as key_problem on 17 keys known here:
+    the base point taken; the 8 points of order dividing 8, the base point plus each of the 7 not neutral, and an
+    encoding with y >= p refused. A library that answers otherwise is not used (None): key_problem then works in Python
+    alone. libsodium before 1.0.21 (PyNaCl up to 1.6.1) takes B + (0, -1), a key of mixed order: it is not used."""
     if valid is None:
         return None
     b = (4 * pow(5, p - 2, p) % p).to_bytes(32, "little")   # RFC 8032 5.1: B, y = 4/5
-    t = bytes.fromhex("c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a")   # of order 8
-    mixed = encode(add(decode(b), decode(t)))
+    t = decode(bytes.fromhex("c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a"))   # of order 8
+    refused, T = [(p + 1).to_bytes(32, "little"), encode(NEUTRAL)], t
+    for _ in range(7):   # the multiples of t: every point of order 2, 4 or 8, alone and added to B
+        refused += [encode(T), encode(add(decode(b), T))]
+        T = add(T, t)
     try:
-        ok = valid(b) and not valid(t) and not valid(mixed) and not valid((p + 1).to_bytes(32, "little"))
-    except Exception:   # a library that raises on one of the four is not used
+        ok = valid(b) and not any(valid(k) for k in refused)
+    except Exception:   # a library that raises on one of the keys is not used
         return None
     return valid if ok else None
 
 
-try:   # optional, PyNaCl (libsodium): about 17 times faster on a key in the subgroup; the rules stay the ones here
+try:   # optional, PyNaCl >= 1.6.2 (libsodium): about 17 times faster on a key in the subgroup; the rules stay here
     from nacl.bindings import crypto_core_ed25519_is_valid_point as _valid
 except Exception:
     _valid = None

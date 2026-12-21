@@ -83,6 +83,20 @@ jobs:
           sudo apt-get install -y --no-install-recommends bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           python tests/test_isolation.py -v Programs.test_bwrap_cuts_the_file_channel Programs.test_a_sandbox_without_die_with_parent_is_stopped_too
+      # last: what follows has PyNaCl installed. key_problem through libsodium, answers equal to the Python ones
+      - name: With PyNaCl 1.6.2 (a skip is a failure here)
+        env:
+          NUCLEO_REQUIRE_NATIVE: "1"
+        run: |
+          python -m pip install --only-binary=:all: --require-hashes -r .github/pynacl-requirements.txt
+          python -m unittest discover -s tests -p test_ed25519_order.py -v
+      - name: With PyNaCl 1.5.0 (libsodium 1.0.18 takes B + (0, -1)), NATIVE is None (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          python -m venv "$RUNNER_TEMP/old"
+          "$RUNNER_TEMP/old/bin/python" -m pip install --only-binary=:all: --require-hashes -r .github/pynacl-1.5.0/requirements.txt
+          "$RUNNER_TEMP/old/bin/python" -c "import sys; from nucleo import ed25519_order as eo; sys.exit(eo.NATIVE is not None)"
+          "$RUNNER_TEMP/old/bin/python" -m unittest discover -s tests -p test_ed25519_order.py -v
 
   lint:
     runs-on: ubuntu-latest

@@ -196,9 +196,31 @@ class Native(unittest.TestCase):
                                              or eo.key_problem(k) is None))           # takes y >= p
         no_subgroup = lambda k: eo.decode(k) is not None and not eo.is_neutral(eo.scalar_mul(8, eo.decode(k)))   # noqa: E731
         self.assertIsNone(eo._native_or_none(no_subgroup))                             # no subgroup check
-        self.assertIsNone(eo._native_or_none(lambda k: 1 / 0))                         # raises
+        self.assertIsNone(eo._native_or_none(lambda k: int("x")))                      # raises
+        self.assertIsNone(eo._native_or_none(lambda k: False))                         # takes nothing, B neither
+        before_1_0_21 = lambda k: (eo.decode(k) is not None and eo.key_problem(k) != "small_order_key"   # noqa: E731
+                                   and eo.scalar_mul(eo.L, eo.decode(k))[0] % eo.p == 0)   # libsodium < 1.0.21: X == 0 only
+        self.assertIsNone(eo._native_or_none(before_1_0_21))                           # takes B + (0, -1)
+        no_small = lambda k: eo.decode(k) is not None and eo.is_neutral(eo.scalar_mul(eo.L, eo.decode(k)))   # noqa: E731
+        self.assertIsNone(eo._native_or_none(no_small))                                # takes the neutral point
         honest = lambda k: eo.key_problem(k) is None                                  # noqa: E731
         self.assertIs(eo._native_or_none(honest), honest)
+        for T in TORSION:   # a library that takes one more key, of small or mixed order, is not used
+            for extra in {eo.encode(T), eo.encode(eo.add(B, T))} - {eo.encode(B)}:
+                self.assertIsNone(eo._native_or_none(lambda k, e=extra: k == e or honest(k)), extra.hex())
+
+    def test_a_key_it_takes_does_not_reach_the_multiplication(self):
+        if eo.NATIVE is None:
+            self.skipTest("PyNaCl not installed")
+        native, calls = eo.NATIVE, []
+        eo.NATIVE = lambda k: calls.append(k) or native(k)
+        try:
+            self.assertIsNone(eo.key_problem(GOOD))
+            self.assertIsNone(eo.key_problem(bytearray(GOOD)))
+            self.assertEqual(eo.key_problem(list(GOOD)), "key_not_decodable")   # not bytes: Python alone, as in 0.7.0
+        finally:
+            eo.NATIVE = native
+        self.assertEqual(calls, [GOOD, GOOD])
 
     def test_at_import_a_library_that_answers_otherwise_is_not_used(self):
         import sys
