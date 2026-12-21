@@ -4,21 +4,21 @@ The common core of Roberto Locatelli's works. The works stay separate; the core 
 copies it into each of them (vendoring), with a manifest of sha256 digests: every work stays installable alone, with
 no new dependency, and its CI tells a copy that was changed or left behind.
 
-Version 0.7.0. Standard library only (PyNaCl 1.6.2 or later, when installed, makes `ed25519_order.key_problem` faster; nothing needs it), Python >= 3.9, Linux, macOS and Windows. Licence Apache-2.0 (LICENSE, NOTICE).
+Version 0.8.0. Standard library only (PyNaCl 1.6.2 or later, when installed, makes `ed25519_order.key_problem` faster; nothing needs it), Python >= 3.9, Linux, macOS and Windows. Licence Apache-2.0 (LICENSE, NOTICE).
 
 | Module | Functions |
 |---|---|
 | `nucleo/programs.py` | `which_absolute(name)`: a program of an absolute PATH folder (on Windows one that names its drive), never the current folder; `run_program(argv, env=, timeout=)`: no shell (on Windows a `.bat` or `.cmd` file is refused: the system would run it through `cmd.exe`), the environment given and nothing else, stdin empty |
 | `nucleo/files.py` | `create_exclusive`, `create_private`, `private_tmpdir`: a random name, `O_CREAT\|O_EXCL\|O_NOFOLLOW`, at most 64 tries and only on a name already taken; on Windows the access list of the owner alone, and a name the system reserves is refused; `read_regular(path, limit)` (0.7.0): the bytes of a regular file of at most `limit` bytes, a FIFO, a device or a folder refused without blocking, a file whose size or modification time changes while read refused (`ReadRefused`) |
 | `nucleo/jsonio.py` | `json_loads_strict(s, max_depth=512)`: the loader for data from outside, under the rule "Strict JSON" below; `json_loads_bounded(s, max_depth=512)`: nesting refused by a linear scan before the parser, the same bound on every Python, every encoding json.loads reads and wherever the caller stands in its stack (no other rule: duplicates, NaN, a BOM in bytes pass as in json.loads) |
-| `nucleo/openssl.py` | `run_openssl(args, env=, timeout=)`: openssl's answer, or `NotRun`; `anchors_above(...)`; `CHAIN`: the options of a chain check; `weak_token_signature(reply)`, `SIGNER_DIGESTS` (0.5.0). Rule "A check by openssl" below |
+| `nucleo/openssl.py` | `run_openssl(args, env=, timeout=)`: openssl's answer, or `NotRun`; `anchors_above(...)`; `CHAIN`: the options of a chain check (`LOOSE`, 0.8.0: rule 2 alone, for certificates rule 6 has judged); `weak_token_signature(reply)`, `SIGNER_DIGESTS` (0.5.0); `path_key_problem(certs, at=)`, `admitted_certificates(pem, at=)`, `token_with_admitted_certificates(reply, at=)`, `KEY_REASONS`, `ADMITTED` (0.8.0). Rule "A check by openssl" below |
 | `nucleo/mldsa.py` | `mldsa_private_class(level)`: the private key class of `cryptography` for ML-DSA-44, -65 or -87 when the ALGORITHM is there, else None: the module `mldsa` can be there without it (the Linux wheel of 47.0.0) |
 | `nucleo/isolation.py` | `run_isolation_test(argv_a, argv_b, env=, rounds=2000, wrapper_a=, wrapper_b=)`, `play(ask_a, ask_b)`, `chsh_statistic(records)`: do two parties pass information while they answer? Rule "Isolation by CHSH" below |
-| `nucleo/registry.py` | `DEFAULT` (`omega-registry/1`), `Registry.signature_status(name, year)`, `allowed_until(name)`, `hash_function(name)`, `time_source_role(kind)`, `extended(version, ...)` (0.6.0): the closed, versioned lists of signature algorithms, hash functions and sources of time. Rule "Algorithms and sources of time" below |
+| `nucleo/registry.py` | `DEFAULT` (`omega-registry/1`), `Registry.signature_status(name, year)`, `allowed_until(name)`, `hash_function(name)`, `time_source_role(kind)`, `extended(version, ...)` (0.6.0): the closed, versioned lists of signature algorithms, hash functions and sources of time; `KEY_SIZES`, `key_size_until(family, bits)` (0.8.0): the days of the RSA keys of a certificate path. Rule "Algorithms and sources of time" below |
 | `nucleo/longterm.py` | `time_window(not_before, not_after)`, `verify_renewal(text, digest_of, check_stamp, now)`, `next_imprint(...)`, `append_link(...)` (0.6.0): a window of time, and the chain of time-stamps that keeps its upper bound when algorithms age (format `omega-renewal/1`). Rule "A window of time and its renewal" below |
 | `nucleo/bell_beacon.py` | `verify_strand(text, pinned=)`, `verify_tixel(text, strand)`, `verify_run(strand, texts)`, `not_before(...)`, `CURBY_CHAINS` (0.6.0): offline check of the records of a Twine beacon such as CURBy. Rule "A Twine beacon" below |
 | `nucleo/canonical.py` | `canonical_json_sorted_ascii` (the form of the current formats, NaN refused) and `canonical_json_jcs` (RFC 8785) |
-| `nucleo/ed25519_order.py` | `key_problem(pub)`, `r_problem(sig)`, `strict_problem(pub, sig, key_cache=None)` (0.7.0): an Ed25519 public key or R that RFC 8032 5.1.3 does not decode, or of small order, or a key of mixed order, named before the library's equation. Rule "Ed25519 keys and R" below. On the branch `prototipo-pynacl-20261221` only, not in a release: with PyNaCl installed, a key libsodium's `crypto_core_ed25519_is_valid_point` takes is answered without the multiplication by L (2000 keys: 2.80 s, 0.164 s with PyNaCl 1.6.2; one machine, 2026-12-21), after that function has answered as `key_problem` on 17 keys at import (libsodium before 1.0.21, PyNaCl up to 1.6.1, does not, and is not used); any other key is answered by the Python code, with its reason |
+| `nucleo/ed25519_order.py` | `key_problem(pub)`, `r_problem(sig)`, `strict_problem(pub, sig, key_cache=None)` (0.7.0): an Ed25519 public key or R that RFC 8032 5.1.3 does not decode, or of small order, or a key of mixed order, named before the library's equation. Rule "Ed25519 keys and R" below. From 0.8.0, with PyNaCl installed, a key libsodium's `crypto_core_ed25519_is_valid_point` takes is answered without the multiplication by L (2000 keys: 2.80 s, 0.164 s with PyNaCl 1.6.2; one machine, 2026-12-21), after that function has answered as `key_problem` on 17 keys at import (libsodium before 1.0.21, PyNaCl up to 1.6.1, does not, and is not used); any other key is answered by the Python code, with its reason |
 
 ## A Twine beacon (rule of version 0.6.0)
 
@@ -103,6 +103,11 @@ already used is `bad_extension`) and reads what was written under the versions i
 work adds a new beacon, a new time-stamp kind or a new algorithm without a change of this core, and a document names
 the registry it was written under. A change of a year (an algorithm found weak sooner) is a new version of this core,
 with its date and source.
+
+Key sizes (0.8.0). `KEY_SIZES` gives, for the RSA keys (`RSA`, `RSA-PSS`) of a certificate path, the first day on which
+a size is no longer reliable (None: no such day), and `key_size_until(family, bits)` reads it (`NEVER` under 1024 bits;
+another family is `unknown_algorithm`). It is one table of this version of the core, outside the versions of `extended`; rule 6 of "A
+check by openssl" uses it, and says where the days come from.
 
 ## A window of time and its renewal (rule of version 0.6.0, format `omega-renewal/1`)
 
@@ -235,8 +240,9 @@ it after reading), floats as Python floats.
    on stderr say so (OpenSSL 1.1.1 and 3.x each in its own words, LibreSSL 4.4.1 with its usage alone), after the warning of
    LibreSSL on its configuration file or of ld.so: later lines can repeat text of the token. The error names the command, never its arguments
    or what openssl wrote.
-2. **No link signed with MD5 or SHA-1.** `CHAIN` is `-auth_level 1 -propquery ""`, for `openssl verify` and `openssl ts -verify`:
-   OpenSSL 1.1.1 accepts SHA-1 at level 1 (measured with 1.1.1w), does not know the second option, and is so `NotRun`. The
+2. **No link signed with MD5 or SHA-1.** `CHAIN` is `-auth_level 2 -propquery ""` (level 1 up to 0.7.0; rule 6), for
+   `openssl verify` and `openssl ts -verify`: OpenSSL 1.1.1 accepts SHA-1 at level 1 (measured with 1.1.1w), does not know
+   the second option, and is so `NotRun`. The
    signature of an anchor on itself is not read. A system policy that allows SHA-1 (Red Hat's crypto-policies) prevails for
    SHA-1, not for MD5. A work that accepts SHA-1 and says so leaves these options out, and does not use `anchors_above`.
 3. **The order of the anchors does not hide a chain.** openssl builds a chain on one certificate of the issuer's name, and
@@ -256,6 +262,61 @@ it after reading), floats as Python floats.
    identifiers) is a reason, and so is one it cannot read. MD2, MD4, MD5 and SHA-1 are named; anything else is named by
    its identifier, because openssl reads sha1WithRSAEncryption written there as SHA-1 and md5WithRSAEncryption as MD5
    and verifies the token (measured with OpenSSL 3.0.22 on 2026-12-17).
+6. **Every key of the path is admitted** (0.8.0). The key of every certificate of the path, the signer's, each
+   intermediate's and the anchor's, is judged on the day `at` ("YYYY-MM-DD") the caller gives: the day of the check
+   when there is no proof of existence, the day of the proof when there is one (with a renewal `omega-renewal/1`,
+   `nucleo/longterm.py`, the time of the next link).
+   - Admitted on every day: RSA (`rsaEncryption` or `id-RSASSA-PSS`) of 3000 bits or more; ECDSA on a named curve,
+     P-256, P-384, P-521, brainpoolP256r1, brainpoolP384r1 or brainpoolP512r1, with a point of that curve's length;
+     Ed25519 and Ed448; ML-DSA-44, -65 and -87; SLH-DSA of 192 and 256 bits (the eight pure parameter sets).
+   - RSA of 1900 to 2999 bits (legacy): admitted on a day before 2029-01-01. An RSA key of 2048 bits is thus admitted
+     up to 2028-12-31; from 2029-01-01 it is `weak_key`, and a token on such a chain then passes only with a proof of
+     existence from before that day.
+   - RSA of 1024 to 1899 bits: admitted on a day before 2019-10-01; under 1024 bits, on no day.
+   - Every RSA key has an odd exponent e, 2^16 < e < 2^256.
+   - Anything else is refused on every day: another curve (secp256k1, P-224, FRP256v1), explicit curve parameters, DSA,
+     HashML-DSA, HashSLH-DSA, SLH-DSA of 128 bits, an algorithm not named, a key not read.
+   The days of RSA are `registry.KEY_SIZES`, read by `registry.key_size_until`. Sources, read on 2026-12-21: ECCG
+   "Agreed Cryptographic Mechanisms" v3.0 (December 2026, published by ENISA), section 4.1 (RSA agreed with n >= 3000
+   and log2(e) > 16; 1900 to 2999 bits "not agreed", a deadline set on a national level, Note 32-LegacyRSA), the agreed
+   elliptic curves of section 4.3 and the signature schemes of section 5.2 (EdDSA, ML-DSA, SLH-DSA at security levels 3
+   and 5, Note 53; Note 52 asks that ML-DSA be combined with a classical scheme: here an ML-DSA key alone is admitted,
+   as a key of the path, and the combination is the work's); the companion "Deprecated ACM mechanisms" version 1.0
+   (December 2026: "RSA with n < 3000", 2025). Commission Implementing Regulation (EU) 2025/1929, Annex, TIS-7.6.2-05A (the keys of a qualified
+   time-stamping unit follow those mechanisms) and (EU) 2025/1942, VPR-B-16 (so does a qualified validation service).
+   ETSI TS 119 312 V2.1.1 (2026-06), clause 6.2 and clause 8.4 (RSA of 1900 to 2999 bits L[2026]: no new certificate
+   after 2026-12-31, and those issued until then end by 2028-12-31). ETSI TS 119 172-1 V1.1.1 (2015-07), Table A.3: the
+   "CA certificate in a valid chain" is one of the objects with a minimum key size and an expiration date. The
+   encodings: RFC 8017, RFC 4055, RFC 5480, RFC 5639, RFC 8410, RFC 9881 and RFC 9909. FRP256v1 is agreed, but neither
+   OpenSSL 3.0.22 nor `cryptography` 50.0.1 reads it (measured): it is not supported here, and refused. Chains on
+   brainpoolP256r1, P384r1 and P512r1 verify with OpenSSL 3.0.22 at `-auth_level 2` and with `cryptography` 50.0.1, and a
+   root of the same name and another key is refused by both (measured).
+   Compared with EU DSS 6.5.2, the validation library of the European Commission (LGPL-2.1; its default policy
+   `constraint.xml`, `Cryptographic` with `Level="FAIL"`; read, no code copied): the same days for RSA of 1024 to 2999
+   bits; DSS ends RSA of 3000 bits or more on 2035-01-01 and RSASSA-PSS never, here neither ends, as in ACM v3.0; DSS
+   takes RSA of 786 to 1023 bits up to 2010-08-01, here never; DSS takes ECDSA by its size alone (256 bits or more,
+   no date), so secp256k1 too, here only the agreed curves; DSS's default policy leaves EdDSA out ("Not referenced in
+   ETSI/SOGIS"), and ML-DSA and SLH-DSA, here they are taken, as ACM v3.0 section 5.2 lists them. NIST SP 800-131A Rev. 2
+   (March 2019, final; Rev. 3 is an initial public draft of October 2024, read on csrc.nist.gov on 2026-12-21), Table 2,
+   verification: RSA of 2048 bits or more "Acceptable", 1024 to 2047 bits "Legacy use".
+   A key outside the list on that day is `weak_key`: under ETSI EN 319 102-1 V1.4.1 (2024-06), clause 5.2.8.4.1 (and
+   Table 5 of clause 5.1.3), the answer is INDETERMINATE, CRYPTO_CONSTRAINTS_FAILURE_NO_POE, not "not valid"; with a
+   proof of existence from before the day the key stopped being reliable the validation passes (NOTE 2 there). A key
+   that is not read is `not_read`.
+   With openssl. `CHAIN` is at level 2, which refuses RSA under 2048 bits on the path openssl builds (at level 1, up to
+   0.7.0, RSA of 1024 bits passed: measured with OpenSSL 3.0.22 on 2026-12-21) but takes secp256k1, of 128 bits of
+   security. So a work gives openssl only certificates of keys admitted on `at`: `admitted_certificates(pem, at=)` for
+   the files of anchors and of `-untrusted`, `token_with_admitted_certificates(reply, at=)` for the certificates inside
+   a token (the field `certificates` of SignedData, RFC 5652 section 5.1, is under no signature: the token's signature
+   still holds). Each returns what it kept and the reasons of what it left out. Whatever path openssl then builds is
+   made of admitted keys; a certificate of another key off the path changes nothing, and a weak certificate of the name
+   of one on the path is not chosen in its place. That check runs with `LOOSE` (`-auth_level 1 -propquery ""`, rule 2
+   alone), since the keys are already judged: level 2 would refuse RSA of 1900 to 2047 bits, and RSA under 1900 bits
+   on a day of a proof before 2019-10-01. A work that checks a certificate with `verify` also calls
+   `path_key_problem([leaf], at=)`. When the check on what was kept is refused and something was left out, the work
+   runs it again on the files as given with `LOOSE`: if that passes, the answer is `weak_key`, else the refusal stands.
+   A work that does not filter keeps `CHAIN`. A work that builds the path itself calls `path_key_problem(path, at=)`.
+   Nothing here needs `cryptography` (the key is read from the DER of the certificate) or reads a clock.
 
 ## Sources that move (rule of version 0.3.0)
 
@@ -346,6 +407,14 @@ falls in the same tick of the file system's clock moves neither size nor time. T
 a caller whose writers may run at the same time takes a lock they honour.
 
 Where each function comes from and what changed: DIFFERENZE.md.
+
+## 0.8.0 (dated 2026-12-21, the day of its last changes; released when the tag `v0.8.0` has its GitHub release)
+
+- Security: rule 6 of "A check by openssl". `CHAIN` is at level 2, and every key of a path is admitted; up to 0.7.0,
+  since 0.3.0, `CHAIN` took a path with an RSA key of 1024 bits, and openssl takes one on secp256k1 at any level.
+  Each work that checks a chain copies 0.8.0 and gives openssl the certificates `admitted_certificates` and
+  `token_with_admitted_certificates` keep. Details: CHANGELOG.md.
+- `nucleo/ed25519_order.py`: with PyNaCl 1.6.2 or later installed, `key_problem` is faster. Details: CHANGELOG.md.
 
 ## 0.7.0 (dated 2026-12-20, the day of its last changes; released when the tag `v0.7.0` has its GitHub release)
 

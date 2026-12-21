@@ -86,6 +86,27 @@ class Lists(unittest.TestCase):
         self.assertEqual(D.signature_status("RS256", 2036), "disallowed")
 
 
+class KeySizes(unittest.TestCase):
+    """0.8.0: the days of the RSA keys of a path (ECCG ACM v3.0, EU DSS 6.5.2)"""
+
+    def test_the_days(self):
+        self.assertEqual(R.KEY_SIZES, {"RSA": ((3000, None), (1900, "2029-01-01"), (1024, "2019-10-01")),
+                                       "RSA-PSS": ((3000, None), (1900, "2029-01-01"), (1024, "2019-10-01"))})
+        for family in ("RSA", "RSA-PSS"):
+            for bits, want in ((1023, R.NEVER), (0, R.NEVER), (-1, R.NEVER), (1024, "2019-10-01"), (1899, "2019-10-01"),
+                               (1900, "2029-01-01"), (2048, "2029-01-01"), (2999, "2029-01-01"), (3000, None),
+                               (2 ** 20, None)):
+                self.assertEqual(R.key_size_until(family, bits), want, (family, bits))
+        self.assertLess(R.NEVER, "1970-01-01")
+
+    def test_what_is_outside_is_refused(self):
+        for family in ("rsa", "RSA ", "ECDSA", "DSA", "", None, 1):
+            refused(self, "unknown_algorithm", R.key_size_until, family, 2048)
+        for bits in (2048.0, "2048", None, True):
+            with self.assertRaises(TypeError):
+                R.key_size_until("RSA", bits)
+
+
 class Extension(unittest.TestCase):
     def test_a_new_version_adds_and_reads_the_old_one(self):
         e = D.extended("work-registry/2", signatures={"FN-DSA-512": ("post-quantum", None, None),

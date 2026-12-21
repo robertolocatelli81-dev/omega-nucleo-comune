@@ -1,7 +1,46 @@
 # Changelog
 
-## Unreleased: prototype (branch `prototipo-pynacl-20261221`)
+## 0.8.0 (2026-12-21)
 
+- Security, rule 6 of "A check by openssl" in README.md: every key of a path is admitted. Since 0.3.0 (commit 3018830,
+  2026-12-11) `CHAIN` was `-auth_level 1`, which took a path with an RSA key of 1024 bits (the signer's, an
+  intermediate's or the anchor's), and at any level openssl takes one on secp256k1 (128 bits of security). Measured on
+  2026-12-21 with OpenSSL 3.0.22 on eight chains of a census of the works. Now:
+  - `CHAIN` is `-auth_level 2 -propquery ""`: RSA under 2048 bits on the path openssl builds is refused. `LOOSE`
+    (`-auth_level 1`) serves the check of certificates rule 6 has judged, and its second run.
+  - `path_key_problem(certs, at=)`: None, or `(reason, message)` for the first certificate (DER) whose key is not
+    admitted on the day `at` ("YYYY-MM-DD": the day of the check, or of a proof of existence); `reason` is `weak_key`
+    (ETSI EN 319 102-1 V1.4.1, 5.2.8.4.1: INDETERMINATE, CRYPTO_CONSTRAINTS_FAILURE_NO_POE) or `not_read`. After ECCG
+    Agreed Cryptographic Mechanisms v3.0 (December 2026), which Implementing Regulations (EU) 2025/1929 (TIS-7.6.2-05A)
+    and 2025/1942 (VPR-B-16) name: on every day RSA (rsaEncryption, RSASSA-PSS) of 3000 bits or more, ECDSA on P-256,
+    P-384, P-521, brainpoolP256r1, brainpoolP384r1, brainpoolP512r1, Ed25519, Ed448, ML-DSA-44/65/87 and pure SLH-DSA
+    of 192 and 256 bits; RSA of 1900 to 2999 bits before 2029-01-01 (an RSA key of 2048 bits up to 2028-12-31); RSA of
+    1024 to 1899 bits before 2019-10-01; every RSA exponent odd, 2^16 < e < 2^256; anything else on no day. FRP256v1,
+    agreed, is refused: OpenSSL 3.0.22 and `cryptography` 50.0.1 do not read it. The key is read from the DER with the
+    reader of rule 5: no dependency, no clock.
+  - `nucleo/registry.py`: `KEY_SIZES` and `key_size_until(family, bits)`, the days of the RSA sizes. Compared with EU
+    DSS 6.5.2 (`constraint.xml`): the same days from 1024 to 2999 bits; no end for 3000 bits or more (DSS: 2035-01-01
+    for RSA); nothing under 1024 bits; secp256k1 and the curves not agreed refused; EdDSA, ML-DSA and SLH-DSA taken.
+  - `admitted_certificates(pem, at=)` and `token_with_admitted_certificates(reply, at=)`: the certificates of a file,
+    and of a token, whose key is admitted on `at`, and the reasons of the others. The work gives openssl only those,
+    so the path it builds is made of admitted keys; a weak certificate off the path, in the token or among the anchors,
+    changes nothing, and a weak twin of a certificate of the path (its name, another key) is not chosen.
+  - Tests: `PathKeys` (7: 35 admitted keys, 38 refused as `weak_key` and 15 as `not_read`, each with and without a
+    version field; the days of RSA and a malformed `at`; certificates not read; the index on the path; PEM files; the
+    certificates of a token, unchanged byte for byte when nothing is left out; DER lengths written); in `Chains` (OpenSSL 3):
+    `test_level_2_refuses_rsa_of_1024_bits` (with level 1 as the control), `test_rule_6_on_the_path_openssl_builds` (14
+    chains and a weak twin, checked with `LOOSE` on what was kept: RSA-2048, EC P-256/P-384, brainpool pass, and an
+    intermediate of RSA-1904 that `CHAIN` refuses; secp256k1 or RSA-1024 as signer, intermediate or anchor refused,
+    CHAIN alone taking secp256k1 as the control; RSA-1024 kept with a proof of existence of 2019-09-30 and taken under
+    `LOOSE`, not under `CHAIN`; weak certificates off the path pass; a broken chain fails, also with
+    weak certificates present, and the second run with `LOOSE` then fails too),
+    `test_rule_6_reads_the_keys_openssl_writes`, and in `test_md5_and_sha1` `LOOSE` refuses MD5 and SHA-1;
+    tests/test_registry.py `KeySizes` (2). Every new test fails on c055d0f. Mechanical mutants of the new lines of
+    nucleo/openssl.py and nucleo/registry.py (519, docstrings left out; the lines changed after them run again, 115):
+    all fail a test but 15 that change no answer: four `return None` written into themselves; two bounds of e that
+    are even where e must be odd; the text of an error (2); a bound of `at` written as "1970-0-01" or "1970-01-0",
+    where `at` has two digits there and a month or day 00 is refused by the calendar (2); `NEVER` written as another
+    text before "1970-01-01", where every `at` is from 1970 (5).
 - `nucleo/ed25519_order.py`: with PyNaCl installed, `key_problem` answers None without the multiplication by L for a
   key that libsodium's `crypto_core_ed25519_is_valid_point` takes (canonical, on the curve, not of small order, in the
   subgroup of order L); any other key is answered by the Python code, so the reason stays the one of 0.7.0. At import

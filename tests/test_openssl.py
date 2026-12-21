@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (C) 2026 Roberto Locatelli
 """README.md, "A check by openssl", with the openssl of the system, and an openssl written here that fails as asked."""
+import base64
 import datetime
 import itertools
 import os
@@ -21,6 +22,7 @@ EXT = ("[ ca ]\nbasicConstraints = critical,CA:TRUE\nkeyUsage = critical,keyCert
        "keyUsage = critical,keyCertSign\nsubjectKeyIdentifier = none\nauthorityKeyIdentifier = none\n"
        "[ req ]\ndistinguished_name = dn\n[ dn ]\n")
 DIGEST = "ab" * 32
+AT = "2026-12-21"   # the day rule 6 judges the keys on
 
 
 def run(args):
@@ -111,8 +113,9 @@ class Answers(unittest.TestCase):
         self.assertEqual(c.exception.reason, "not_started")
 
     def test_the_options_of_a_chain_check(self):
-        """-auth_level 1 alone is not enough: OpenSSL 1.1.1 knows it and accepts SHA-1 there; it must be NotRun"""
-        self.assertEqual(O.CHAIN, ("-auth_level", "1", "-propquery", ""))
+        """-auth_level alone is not enough: OpenSSL 1.1.1 knows it and accepts SHA-1 there; it must be NotRun. Level 2
+        (0.8.0): at level 1 RSA of 1024 bits passed"""
+        self.assertEqual(O.CHAIN, ("-auth_level", "2", "-propquery", ""))
         try:
             v = run(["version"]).stdout
         except O.NotRun:
@@ -178,8 +181,17 @@ class Chains(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         return r
 
-    def cert(self, name, cn, ext, by=None, md="sha256"):
-        self.do("genrsa", "-out", self.p(name + ".key"), "2048")
+    KEYS = {"rsa1024": ["RSA", "rsa_keygen_bits:1024"], "rsa2048": ["RSA", "rsa_keygen_bits:2048"],
+            "rsa1904": ["RSA", "rsa_keygen_bits:1904"],
+            "p256": ["EC", "ec_paramgen_curve:P-256"], "p384": ["EC", "ec_paramgen_curve:P-384"],
+            "secp256k1": ["EC", "ec_paramgen_curve:secp256k1"], "bp256": ["EC", "ec_paramgen_curve:brainpoolP256r1"],
+            "bp384": ["EC", "ec_paramgen_curve:brainpoolP384r1"], "bp512": ["EC", "ec_paramgen_curve:brainpoolP512r1"]}
+
+    def cert(self, name, cn, ext, by=None, md="sha256", key=None):
+        if key is None:
+            self.do("genrsa", "-out", self.p(name + ".key"), "2048")
+        else:
+            self.do("genpkey", "-algorithm", self.KEYS[key][0], "-pkeyopt", self.KEYS[key][1], "-out", self.p(name + ".key"))
         self.do("req", "-new", "-config", self.p("ext.cnf"), "-key", self.p(name + ".key"), "-subj", "/CN=" + cn, "-out",
                 self.p(name + ".csr"))
         signer = ["-CA", self.p(by + ".crt"), "-CAkey", self.p(by + ".key")] if by else ["-signkey", self.p(name + ".key")]
@@ -206,6 +218,10 @@ class Chains(unittest.TestCase):
             self.cert("sub", "s", "ca", "root", md)
             self.cert("tsa", "t", "tsa", "sub")
             self.assertEqual(self.check("tsa", ["root"], self.pem("sub"))[1], want, md)
+            if md != "sha256":                               # LOOSE, the second run of rule 6, refuses them too
+                got = run(["verify", *O.LOOSE, "-CAfile", self.p("root.crt"), "-no-CApath", "-no-CAstore", "-untrusted",
+                           self.put("up.pem", self.pem("sub")), self.p("tsa.crt")])
+                self.assertEqual(got.returncode, 2, (md, got.stderr))
         self.cert("old", "o", "ca", None, "md5")             # the anchor's signature on itself is not read
         self.cert("tsa", "t", "tsa", "old")
         self.assertTrue(self.check("tsa", ["old"])[1])
@@ -312,6 +328,115 @@ class Chains(unittest.TestCase):
             self.do("ts", "-reply", "-queryfile", q, "-config", self.p("tsa.cnf"), "-section", "t1", "-out", r)
             got = run(["ts", "-verify", *O.CHAIN, "-digest", DIGEST, "-in", r, "-CAfile", self.p("root.crt")])
             self.assertEqual(got.returncode == 0, want, (md, got.stderr))
+
+    def test_level_2_refuses_rsa_of_1024_bits(self):
+        """rule 6 (0.8.0): CHAIN at level 2 refuses an RSA key of 1024 bits anywhere on the path, the anchor included; at
+        level 1 (up to 0.7.0) it passed. The control: the same chains with 2048 bits"""
+        for root, sub, tsa, want in (("rsa2048", "rsa2048", "rsa2048", True), ("p256", "rsa1024", "p256", False),
+                                     ("rsa1024", "p256", "p256", False), ("p256", "p256", "rsa1024", False)):
+            self.cert("root", "r", "ca", key=root)
+            self.cert("sub", "s", "ca", "root", key=sub)
+            self.cert("tsa", "t", "tsa", "sub", key=tsa)
+            got = run(["verify", *O.CHAIN, "-CAfile", self.p("root.crt"), "-no-CApath", "-no-CAstore",
+                       "-untrusted", self.p("sub.crt"), self.p("tsa.crt")])
+            self.assertEqual(got.returncode == 0, want, (root, sub, tsa, got.stdout, got.stderr))
+            got = run(["verify", "-auth_level", "1", "-propquery", "", "-CAfile", self.p("root.crt"), "-no-CApath",
+                       "-no-CAstore", "-untrusted", self.p("sub.crt"), self.p("tsa.crt")])
+            self.assertEqual(got.returncode, 0, (root, sub, tsa, got.stderr))      # level 1 took them all
+
+    def reply(self, certs):
+        """a reply of `ts -reply` signed by tsa.key, with the certificates of `certs` in the token"""
+        q, r = self.p("q.tsq"), self.p("r.tsr")
+        self.put("in_token.pem", b"".join(self.pem(c) for c in certs))
+        c = {n: self.p(n).replace(os.sep, "/") for n in ("serial", "tsa.crt", "tsa.key", "in_token.pem")}
+        self.put("serial", b"01\n")
+        self.put("tsa.cnf", ("[ t1 ]\nserial = %s\ncrypto_device = builtin\nsigner_cert = %s\nsigner_key = %s\n"
+                             "certs = %s\nsigner_digest = sha256\ndefault_policy = 1.2.3.4.1\ndigests = sha256\n"
+                             "ess_cert_id_alg = sha256\n"
+                             % (c["serial"], c["tsa.crt"], c["tsa.key"], c["in_token.pem"])).encode())
+        self.do("ts", "-query", "-digest", DIGEST, "-sha256", "-cert", "-out", q)
+        self.do("ts", "-reply", "-queryfile", q, "-config", self.p("tsa.cnf"), "-section", "t1", "-out", r)
+        with open(r, "rb") as f:
+            return f.read()
+
+    def test_rule_6_on_the_path_openssl_builds(self):
+        """a work's check under rule 6: `ts -verify` with LOOSE on the token and the anchors with only the certificates
+        whose key is admitted. secp256k1 passes level 2 (128 bits of security), so CHAIN alone takes it: the control. A
+        certificate of a weak key that is off the path, in the token or among the anchors, changes nothing"""
+        self.cert("far", "f", "ca", key="secp256k1")                 # off every path
+        self.cert("old", "o", "ca", key="rsa1024")
+        self.cert("other", "r", "ca", key="p256")                    # the name of the root, another key
+        for root, sub, tsa, foreign, want, alone in (
+                ("p256", "rsa2048", "p256", False, True, True), ("rsa2048", "p384", "p256", False, True, True),
+                ("bp256", "bp384", "bp512", False, True, True), ("rsa2048", "rsa2048", "rsa2048", True, True, True),
+                ("p256", "rsa1904", "p256", False, True, False),
+                ("p256", "secp256k1", "p256", False, False, True), ("p256", "p256", "secp256k1", False, False, True),
+                ("secp256k1", "p256", "p256", False, False, True), ("p256", "rsa1024", "p256", False, False, False),
+                ("rsa1024", "p256", "p256", False, False, False), ("p256", "p256", "rsa1024", False, False, False),
+                ("p256", "secp256k1", "p256", True, False, True), ("broken", "p256", "p256", False, False, False),
+                ("broken", "p256", "p256", True, False, False)):
+            self.cert("root", "r", "ca", key=root if root != "broken" else "p256")
+            self.cert("sub", "s", "ca", "root", key=sub)
+            self.cert("tsa", "t", "tsa", "sub", key=tsa)
+            reply = self.reply(["sub", "tsa"] + (["far", "old"] if foreign else []))
+            anchors = self.pem("other" if root == "broken" else "root")
+            anchors += self.pem("far") + self.pem("old") if foreign else b""
+            self.put("plain.tsr", reply)
+            self.put("plain.pem", anchors)
+            got = run(["ts", "-verify", *O.CHAIN, "-digest", DIGEST, "-in", self.p("plain.tsr"), "-CAfile",
+                       self.p("plain.pem")])
+            self.assertEqual(got.returncode == 0, alone, (root, sub, tsa, got.stderr))
+            token, left = O.token_with_admitted_certificates(reply, at=AT)
+            kept, out = O.admitted_certificates(anchors, at=AT)
+            ok = bool(kept)
+            if ok:
+                self.put("kept.tsr", token)
+                self.put("kept.pem", kept)
+                got = run(["ts", "-verify", *O.LOOSE, "-digest", DIGEST, "-in", self.p("kept.tsr"), "-CAfile",
+                           self.p("kept.pem")])
+                ok = got.returncode == 0
+            self.assertEqual(ok, want, (root, sub, tsa, foreign, left, out, got.stderr))
+            if "rsa1024" in (root, sub, tsa):   # a proof of existence of 2019-09-30: kept, and taken under LOOSE
+                old_token, old_left = O.token_with_admitted_certificates(reply, at="2019-09-30")
+                old_kept, old_out = O.admitted_certificates(anchors, at="2019-09-30")
+                self.assertEqual(old_left + old_out, [])
+                self.put("kept.tsr", old_token)
+                self.put("kept.pem", old_kept)
+                for opts, rc in ((O.LOOSE, 0), (O.CHAIN, 1)):
+                    got = run(["ts", "-verify", *opts, "-digest", DIGEST, "-in", self.p("kept.tsr"), "-CAfile",
+                               self.p("kept.pem")])
+                    self.assertEqual(got.returncode, rc, (root, sub, tsa, opts, got.stderr))
+            if not ok and (left or out):     # the second run: weak_key, or the refusal stands
+                got = run(["ts", "-verify", *O.LOOSE, "-digest", DIGEST, "-in", self.p("plain.tsr"), "-CAfile",
+                           self.p("plain.pem")])
+                self.assertEqual(got.returncode == 0, root != "broken", (root, sub, tsa, got.stderr))
+            self.assertEqual(bool(left + out), foreign or "secp256k1" in (root, sub, tsa) or "rsa1024" in (root, sub, tsa))
+            if foreign:
+                self.assertEqual((left[-2:], out), (["weak_key"] * 2, ["weak_key"] * 2))    # they were there
+        # a weak twin of the intermediate (its name, a secp256k1 key, signed by the root) first in the token
+        self.cert("root", "r", "ca", key="p256")
+        self.cert("twin", "s", "ca", "root", key="secp256k1")
+        self.cert("sub", "s", "ca", "root", key="p256")
+        self.cert("tsa", "t", "tsa", "sub", key="p256")
+        token, left = O.token_with_admitted_certificates(self.reply(["twin", "sub", "tsa"]), at=AT)
+        self.assertEqual(left, ["weak_key"])
+        self.put("kept.tsr", token)
+        got = run(["ts", "-verify", *O.CHAIN, "-digest", DIGEST, "-in", self.p("kept.tsr"), "-CAfile", self.p("root.crt")])
+        self.assertEqual(got.returncode, 0, got.stderr)
+
+    def test_rule_6_reads_the_keys_openssl_writes(self):
+        """path_key_problem on certificates made by openssl, read back as DER"""
+        for key, want in (("rsa2048", None), ("p256", None), ("p384", None), ("bp256", None), ("bp384", None),
+                          ("bp512", None), ("rsa1024", "weak_key"), ("secp256k1", "weak_key")):
+            self.cert("root", "r", "ca", key=key)
+            der = self.do("x509", "-in", self.p("root.crt"), "-outform", "DER").stdout
+            got = O.path_key_problem([der], at=AT)
+            self.assertEqual(got and got[0], want, key)
+        for alg, want in (("ED25519", None), ("ED448", None)):
+            self.do("genpkey", "-algorithm", alg, "-out", self.p("ed.key"))
+            der = self.do("req", "-new", "-x509", "-config", self.p("ext.cnf"), "-key", self.p("ed.key"), "-subj", "/CN=e",
+                          "-days", "2", "-outform", "DER").stdout
+            self.assertEqual(O.path_key_problem([der], at=AT), want, alg)
 
     def test_a_token_signed_over_sha1_passes_chain_and_is_refused_by_rule_5(self):
         self.cert("root", "r", "ca")
@@ -496,6 +621,246 @@ class TokenSignature(unittest.TestCase):
 
     def test_a_rejection_without_a_token_is_left_to_its_status(self):
         self.assertIsNone(O.weak_token_signature(_tlv(0x30, _tlv(0x30, _tlv(0x02, b"\x02")))))
+
+
+def _oid_der(dotted):
+    arcs = [int(a) for a in dotted.split(".")]
+    out = b""
+    for a in [40 * arcs[0] + arcs[1]] + arcs[2:]:
+        chunk = [a & 0x7F]
+        while a > 0x7F:
+            a >>= 7
+            chunk.append(0x80 | (a & 0x7F))
+        out += bytes(reversed(chunk))
+    return out
+
+
+def _int(v):
+    return _tlv(0x02, v.to_bytes(v.bit_length() // 8 + 1, "big"))
+
+
+def _spki(oid, key, params=b"", unused=b"\x00"):
+    return _tlv(0x30, _tlv(0x30, _tlv(0x06, _oid_der(oid)) + params) + _tlv(0x03, unused + key))
+
+
+def _rsa_key(bits, e=65537):
+    return _tlv(0x30, _int((1 << (bits - 1)) | 1) + _int(e))
+
+
+def _cert_der(spki, version=True):
+    """a certificate as rule 6 reads it: only its key is real"""
+    name = _tlv(0x30, _tlv(0x31, _tlv(0x30, _tlv(0x06, b"\x55\x04\x03") + _tlv(0x0C, b"x"))))
+    tbs = ((_tlv(0xA0, _tlv(0x02, b"\x02")) if version else b"") + _tlv(0x02, b"\x01") + _tlv(0x30, _tlv(0x06, b"\x2a"))
+           + name + _tlv(0x30, b"") + name + spki)
+    return _tlv(0x30, _tlv(0x30, tbs) + _tlv(0x30, _tlv(0x06, b"\x2a")) + _tlv(0x03, b"\x00"))
+
+
+NULL = _tlv(0x05, b"")
+EC = "1.2.840.10045.2.1"
+
+
+def _ec(curve, size, form=4):
+    return _spki(EC, bytes([form]) + b"\x01" * (size * (2 if form == 4 else 1)), _tlv(0x06, _oid_der(curve)))
+
+
+class PathKeys(unittest.TestCase):
+    """rule 6 (0.8.0): the keys a path may hold, read from the certificate's DER"""
+    GOOD = {"RSA 2048": _spki("1.2.840.113549.1.1.1", _rsa_key(2048), NULL),
+            "RSA 4096, e = 2^255 + 1": _spki("1.2.840.113549.1.1.1", _rsa_key(4096, 2 ** 255 + 1), NULL),
+            "RSA-PSS 2048": _spki("1.2.840.113549.1.1.10", _rsa_key(2048)),
+            "RSA-PSS 2048 with parameters": _spki("1.2.840.113549.1.1.10", _rsa_key(2048), _tlv(0x30, b"")),
+            "Ed25519": _spki("1.3.101.112", b"\x01" * 32), "Ed448": _spki("1.3.101.113", b"\x01" * 57),
+            "ML-DSA-44": _spki("2.16.840.1.101.3.4.3.17", b"\x01" * 1312),
+            "ML-DSA-65": _spki("2.16.840.1.101.3.4.3.18", b"\x01" * 1952),
+            "ML-DSA-87": _spki("2.16.840.1.101.3.4.3.19", b"\x01" * 2592)}
+    for _o, _n in (("1.2.840.10045.3.1.7", 32), ("1.3.132.0.34", 48), ("1.3.132.0.35", 66), ("1.3.36.3.3.2.8.1.1.7", 32),
+                   ("1.3.36.3.3.2.8.1.1.11", 48), ("1.3.36.3.3.2.8.1.1.13", 64)):
+        GOOD[_o] = _ec(_o, _n)
+        GOOD[_o + " compressed"] = _ec(_o, _n, 2)
+        GOOD[_o + " compressed odd"] = _ec(_o, _n, 3)
+    for _a, _n in ((22, 48), (23, 48), (24, 64), (25, 64), (28, 48), (29, 48), (30, 64), (31, 64)):
+        GOOD["SLH-DSA .%d" % _a] = _spki("2.16.840.1.101.3.4.3.%d" % _a, b"\x01" * _n)
+    WEAK = {"RSA 1024": _spki("1.2.840.113549.1.1.1", _rsa_key(1024), NULL),
+            "RSA 1899": _spki("1.2.840.113549.1.1.1", _rsa_key(1899), NULL),
+            "RSA e = 3": _spki("1.2.840.113549.1.1.1", _rsa_key(2048, 3), NULL),
+            "RSA e = 65535": _spki("1.2.840.113549.1.1.1", _rsa_key(2048, 65535), NULL),
+            "RSA e = 2^16": _spki("1.2.840.113549.1.1.1", _rsa_key(2048, 2 ** 16), NULL),
+            "RSA e even": _spki("1.2.840.113549.1.1.1", _rsa_key(2048, 65538), NULL),
+            "RSA e = 2^256 + 1": _spki("1.2.840.113549.1.1.1", _rsa_key(2048, 2 ** 256 + 1), NULL),
+            "RSA without NULL": _spki("1.2.840.113549.1.1.1", _rsa_key(2048)),
+            "RSA with a SEQUENCE": _spki("1.2.840.113549.1.1.1", _rsa_key(2048), _tlv(0x30, b"")),
+            "RSA-PSS with NULL": _spki("1.2.840.113549.1.1.10", _rsa_key(2048), NULL),
+            "RSA-PSS with two": _spki("1.2.840.113549.1.1.10", _rsa_key(2048), _tlv(0x30, b"") * 2),
+            "RSA-PSS 1024": _spki("1.2.840.113549.1.1.10", _rsa_key(1024)),
+            "RSA-PSS 1899": _spki("1.2.840.113549.1.1.10", _rsa_key(1899)),
+            "RSA negative exponent": _spki("1.2.840.113549.1.1.1", _tlv(0x30, _int((1 << 2047) | 1)
+                                                                       + _tlv(0x02, b"\x81\x00\x01")), NULL),
+            "RSA negative modulus": _spki("1.2.840.113549.1.1.1", _tlv(0x30, _tlv(0x02, b"\x80" + b"\x01" * 300)
+                                                                      + _int(65537)), NULL),
+            "secp256k1": _ec("1.3.132.0.10", 32), "P-224": _ec("1.3.132.0.33", 28),
+            "FRP256v1": _ec("1.2.250.1.223.101.256.1", 32), "brainpoolP256t1": _ec("1.3.36.3.3.2.8.1.1.8", 32),
+            "brainpoolP224r1": _ec("1.3.36.3.3.2.8.1.1.5", 28),
+            "EC explicit parameters": _spki(EC, b"\x04" + b"\x01" * 64, _tlv(0x30, _int(1))),
+            "EC no parameters": _spki(EC, b"\x04" + b"\x01" * 64),
+            "EC two parameters": _spki(EC, b"\x04" + b"\x01" * 64, _tlv(0x06, _oid_der("1.2.840.10045.3.1.7")) * 2),
+            "P-256 point of P-384": _spki(EC, b"\x04" + b"\x01" * 96, _tlv(0x06, _oid_der("1.2.840.10045.3.1.7"))),
+            "P-256 point cut": _spki(EC, b"\x04" + b"\x01" * 63, _tlv(0x06, _oid_der("1.2.840.10045.3.1.7"))),
+            "P-256 hybrid form 6": _ec("1.2.840.10045.3.1.7", 32, 6),
+            "P-256 compressed form 4": _spki(EC, b"\x04" + b"\x01" * 32, _tlv(0x06, _oid_der("1.2.840.10045.3.1.7"))),
+            "P-256 empty point": _spki(EC, b"", _tlv(0x06, _oid_der("1.2.840.10045.3.1.7"))),
+            "Ed25519 of 31 bytes": _spki("1.3.101.112", b"\x01" * 31),
+            "Ed25519 with NULL": _spki("1.3.101.112", b"\x01" * 32, NULL),
+            "X25519": _spki("1.3.101.110", b"\x01" * 32),
+            "ML-DSA-65 of ML-DSA-44's length": _spki("2.16.840.1.101.3.4.3.18", b"\x01" * 1312),
+            "HashML-DSA-44": _spki("2.16.840.1.101.3.4.3.32", b"\x01" * 1312),
+            "SLH-DSA-SHA2-128s": _spki("2.16.840.1.101.3.4.3.20", b"\x01" * 32),
+            "SLH-DSA-SHAKE-128f": _spki("2.16.840.1.101.3.4.3.27", b"\x01" * 32),
+            "HashSLH-DSA-SHA2-192s": _spki("2.16.840.1.101.3.4.3.37", b"\x01" * 48),
+            "DSA": _spki("1.2.840.10040.4.1", _int(5), _tlv(0x30, _int(7) + _int(3) + _int(2))),
+            "an unknown algorithm": _spki("1.2.3.4", b"\x01" * 32)}
+    NOT_READ = {"bits left unused": _spki("1.3.101.112", b"\x01" * 32, unused=b"\x01"),
+                "RSA key not a SEQUENCE": _spki("1.2.840.113549.1.1.1", _int(5) + _int(3), NULL),
+                "RSA of three INTEGERs": _spki("1.2.840.113549.1.1.1", _tlv(0x30, _int(5) * 3), NULL),
+                "RSA of an empty INTEGER": _spki("1.2.840.113549.1.1.1", _tlv(0x30, _tlv(0x02, b"") + _int(3)), NULL),
+                "RSA of an empty exponent": _spki("1.2.840.113549.1.1.1", _tlv(0x30, _int(5) + _tlv(0x02, b"")), NULL),
+                "RSA key and more": _spki("1.2.840.113549.1.1.1", _rsa_key(2048) + _int(1), NULL),
+                "RSA key as an INTEGER": _spki("1.2.840.113549.1.1.1", _int(5), NULL),
+                "RSA key not DER": _spki("1.2.840.113549.1.1.1", b"\x30\x80", NULL),
+                "EC curve not an OID": _spki(EC, b"\x04" + b"\x01" * 64, _tlv(0x06, b"\x80\x01")),
+                "algorithm not an OID": _tlv(0x30, _tlv(0x30, _tlv(0x04, b"x")) + _tlv(0x03, b"\x00\x01")),
+                "algorithm empty": _tlv(0x30, _tlv(0x30, b"") + _tlv(0x03, b"\x00\x01")),
+                "key not a BIT STRING": _tlv(0x30, _tlv(0x30, _tlv(0x06, _oid_der("1.3.101.112"))) + _tlv(0x04, b"\x00")),
+                "BIT STRING empty": _tlv(0x30, _tlv(0x30, _tlv(0x06, _oid_der("1.3.101.112"))) + _tlv(0x03, b"")),
+                "three parts": _tlv(0x30, _tlv(0x30, _tlv(0x06, _oid_der("1.3.101.112"))) + _tlv(0x03, b"\x00") * 2),
+                "not a SEQUENCE": _tlv(0x31, _tlv(0x30, _tlv(0x06, _oid_der("1.3.101.112"))) + _tlv(0x03, b"\x00"))}
+
+    def test_each_key(self):
+        for name, spki in self.GOOD.items():
+            for version in (True, False):
+                self.assertIsNone(O.path_key_problem([_cert_der(spki, version)], at=AT), name)
+        for want, cases in (("weak_key", self.WEAK), ("not_read", self.NOT_READ)):
+            for name, spki in cases.items():
+                for version in (True, False):
+                    got = O.path_key_problem([_cert_der(spki, version)], at=AT)
+                    self.assertEqual(got and got[0], want, (name, got))
+        self.assertIn(O.ADMITTED, O.path_key_problem([_cert_der(self.WEAK["secp256k1"])], at=AT)[1])
+        self.assertEqual(O.ADMITTED, "RSA of 3000 bits or more (1900 to 2999 bits before 2029-01-01), ECDSA on P-256, "
+                         "P-384, P-521 or brainpoolP256r1/P384r1/P512r1, Ed25519, Ed448, ML-DSA, or SLH-DSA of 192 "
+                         "or 256 bits")
+        for spki in self.NOT_READ.values():
+            self.assertEqual(O.path_key_problem([_cert_der(spki)], at=AT),
+                             ("not_read", "certificate 0 of the path: its key is not read"))
+
+    def test_the_day(self):
+        """RSA has the days of registry.KEY_SIZES (ECCG ACM v3.0, EU DSS 6.5.2); a proof of existence before the day keeps
+        the key"""
+        for bits, kind, last, first in ((1024, "1", "2019-09-30", "2019-10-01"), (1536, "1", "2019-09-30", "2019-10-01"),
+                                        (1899, "10", "2019-09-30", "2019-10-01"), (1900, "1", "2028-12-31", "2029-01-01"),
+                                        (2048, "1", "2028-12-31", "2029-01-01"), (2999, "10", "2028-12-31", "2029-01-01"),
+                                        (2048, "10", "2028-12-31", "2029-01-01")):
+            spki = _spki("1.2.840.113549.1.1." + kind, _rsa_key(bits), NULL if kind == "1" else b"")
+            self.assertIsNone(O.path_key_problem([_cert_der(spki)], at=last), (bits, kind, last))
+            self.assertEqual(O.path_key_problem([_cert_der(spki)], at=first)[0], "weak_key", (bits, kind, first))
+            self.assertIsNone(O.path_key_problem([_cert_der(spki)], at="1970-01-01"), (bits, kind))
+        for spki in (_spki("1.2.840.113549.1.1.10", _rsa_key(3000)), _spki("1.2.840.113549.1.1.1", _rsa_key(3000), NULL)):
+            self.assertIsNone(O.path_key_problem([_cert_der(spki)], at="9999-12-31"))   # 3000 bits or more: no day
+        weak = _cert_der(_spki("1.2.840.113549.1.1.1", _rsa_key(1023), NULL))
+        self.assertEqual(O.path_key_problem([weak], at="1970-01-01")[0], "weak_key")     # under 1024 bits: no day
+        for spki in (self.GOOD["Ed25519"], self.GOOD["1.2.840.10045.3.1.7"], self.GOOD["ML-DSA-65"]):
+            self.assertIsNone(O.path_key_problem([_cert_der(spki)], at="9999-12-31"))
+        self.assertEqual(O.path_key_problem([_cert_der(self.WEAK["secp256k1"])], at="1970-01-01")[0], "weak_key")
+        old = O.token_with_admitted_certificates(_tlv(0x30, _tlv(0x30, b"")), at="2019-09-30")
+        self.assertEqual(old, (_tlv(0x30, _tlv(0x30, b"")), []))
+        self.assertEqual(O.admitted_certificates(b"", at="2019-09-30")[0], b"")
+        for good in ("2029-09-29", "1970-01-01", "9999-12-31", "2028-02-29"):
+            self.assertIsNone(O.path_key_problem([], at=good))
+        for bad in ("2026-12-21T00:00:00", "26-12-21", "2026-13-01", "2026-02-30", "1969-12-31", "", "2026-1-01",
+                    "２０２６-12-21", "2026-12-21\n"):
+            for f in (O.path_key_problem, O.admitted_certificates, O.token_with_admitted_certificates):
+                with self.assertRaises(ValueError, msg=(bad, f)):
+                    f([] if f is O.path_key_problem else b"", at=bad)
+        for bad in (None, 2026, b"2026-12-21"):
+            for f in (O.path_key_problem, O.admitted_certificates, O.token_with_admitted_certificates):
+                with self.assertRaises(TypeError, msg=(bad, f)):
+                    f([] if f is O.path_key_problem else b"", at=bad)
+
+    def test_a_certificate_not_read(self):
+        good = _cert_der(self.GOOD["Ed25519"])
+        tbs = O._der_items(O._der_items(good)[0][1])[0][1]
+        fields = O._der_items(tbs)
+        for bad in (b"", b"\x30", good + b"\x00", good[:-1], _tlv(0x31, O._der_items(good)[0][1]), good + good,
+                    _tlv(0x30, _tlv(0x30, tbs)),                                                    # two parts
+                    _tlv(0x30, _tlv(0x31, tbs) + _tlv(0x30, b"") + _tlv(0x03, b"\x00")),            # tbs a SET
+                    _tlv(0x30, _tlv(0x30, b"".join(_tlv(t, v) for t, v in fields[:-1]))           # no key
+                         + _tlv(0x30, b"") + _tlv(0x03, b"\x00")),
+                    _tlv(0x30, _tlv(0x30, b"".join(_tlv(t, v) for t, v in fields[:-1]) + _tlv(0x31, fields[-1][1]))
+                         + _tlv(0x30, b"") + _tlv(0x03, b"\x00"))):                                   # key a SET
+            self.assertEqual(O.path_key_problem([bad], at=AT)[0], "not_read", bad[:8].hex())
+
+    def test_the_path(self):
+        good, weak = _cert_der(self.GOOD["RSA 2048"]), _cert_der(self.WEAK["RSA 1024"])
+        self.assertIsNone(O.path_key_problem([], at=AT))
+        self.assertIsNone(O.path_key_problem([good, bytearray(good)], at=AT))
+        for path, at in (([weak, good, good], 0), ([good, weak, good], 1), ([good, good, weak], 2), ([good, weak, weak], 1)):
+            self.assertEqual(O.path_key_problem(path, at=AT),
+                             ("weak_key", "certificate %d of the path: its key is not admitted (%s)" % (at, O.ADMITTED)))
+        for bad in ("x", None, [1], memoryview(good)):
+            with self.assertRaises(TypeError):
+                O.path_key_problem([good, bad], at=AT)
+
+    def test_a_file_of_certificates(self):
+        def pem(der, kind=b"CERTIFICATE", eol=b"\n"):
+            b64 = base64.b64encode(der)
+            lines = [b64[i:i + 64] for i in range(0, len(b64), 64)]
+            return eol.join([b"-----BEGIN " + kind + b"-----", *lines, b"-----END " + kind + b"-----", b""])
+        a, b = pem(_cert_der(self.GOOD["Ed25519"])), pem(_cert_der(self.GOOD["RSA 2048"]), eol=b"\r\n")
+        w = pem(_cert_der(self.WEAK["secp256k1"]))
+        kept, out = O.admitted_certificates(b"text\n" + a + w + b + pem(b"\x30\x00"), at=AT)
+        self.assertEqual(out, ["weak_key", "not_read"])
+        self.assertEqual(O._certificates(kept), O._certificates(a + b))           # the order kept
+        self.assertEqual(O.admitted_certificates(a + b, at=AT), (a.rstrip(b"\n") + b"\n" + b.rstrip(b"\r\n") + b"\n", []))
+        self.assertEqual(O.admitted_certificates(w, at=AT), (b"", ["weak_key"]))
+        self.assertEqual(O.admitted_certificates(pem(b"!!!!"), at=AT), (b"", ["not_read"]))   # not base64
+        for other in (a + pem(_cert_der(self.GOOD["Ed25519"]), b"TRUSTED CERTIFICATE"), b"", b"x",
+                      a + pem(b"x", b"X509 CRL")):
+            self.assertEqual(O.admitted_certificates(other, at=AT), (b"", ["not a file of certificates alone"]), other)
+        lines = a.split(b"\n")
+        lines[1] = lines[1][:10] + b"!" + lines[1][10:]                                  # not base64
+        self.assertEqual(O.admitted_certificates(b"\n".join(lines), at=AT), (b"", ["not_read"]))
+
+    def test_lengths_written_in_their_shortest_form(self):
+        for n in (0, 1, 127, 128, 255, 256, 65535, 65536):
+            v = b"x" * n
+            self.assertEqual(O._der_items(O._tlv(0x04, v)), [(0x04, v)], n)
+        self.assertEqual(O._tlv(0x04, b"x" * 128)[:3], b"\x04\x81\x80")
+
+    def test_the_certificates_of_a_token(self):
+        good, weak = _cert_der(self.GOOD["RSA 2048"]), _cert_der(self.WEAK["secp256k1"])
+
+        def reply(certs, crls=b""):
+            sd = (_tlv(0x02, b"\x03") + _tlv(0x31, b"") + _tlv(0x30, b"") + (_tlv(0xA0, certs) if certs is not None else b"")
+                  + crls + _tlv(0x31, _tlv(0x30, _tlv(0x02, b"\x01"))))
+            return _tlv(0x30, _tlv(0x30, _tlv(0x02, b"\x00")) + _tlv(0x30, _tlv(0x06, b"\x2a") + _tlv(0xA0, _tlv(0x30, sd))))
+        whole = reply(good + good)
+        self.assertEqual(O.token_with_admitted_certificates(whole, at=AT), (whole, []))     # unchanged, byte for byte
+        self.assertEqual(O.token_with_admitted_certificates(reply(good + weak + good), at=AT), (whole, ["weak_key"]))
+        self.assertEqual(O.token_with_admitted_certificates(reply(weak + good, _tlv(0xA1, b"")), at=AT),
+                         (reply(good, _tlv(0xA1, b"")), ["weak_key"]))
+        self.assertEqual(O.token_with_admitted_certificates(reply(weak), at=AT), (reply(None), ["weak_key"]))   # no field
+        self.assertEqual(O.token_with_admitted_certificates(reply(_tlv(0xA1, b"x") + good), at=AT),
+                         (reply(good), ["not_read"]))
+        self.assertEqual(O.token_with_admitted_certificates(reply(None), at=AT), (reply(None), []))
+        alone = _tlv(0x30, _tlv(0x30, _tlv(0x02, b"\x02")))
+        self.assertEqual(O.token_with_admitted_certificates(alone, at=AT), (alone, []))     # a rejection: no token
+        for bad in (b"", whole + b"\x00", whole[:-1], _tlv(0x31, O._der_items(whole)[0][1]), reply(b"\x30\x80"),
+                    _reply("608648016503040201", content_tag=0xA1), _reply("608648016503040201", token_tag=0x31),
+                    _reply("608648016503040201", sd_tag=0x31), _tlv(0x30, _tlv(0x30, b"") * 3),
+                    _tlv(0x30, _tlv(0x30, b"") + _tlv(0x30, _tlv(0x06, b"\x2a")
+                                                     + _tlv(0xA0, _tlv(0x30, _tlv(0x02, b"\x03"))))),
+                    _tlv(0x30, _tlv(0x30, b"") + _tlv(0x30, _tlv(0x06, b"\x2a") + _tlv(0xA0, _tlv(0x30, b"") * 2))),
+                    _tlv(0x30, _tlv(0x30, b"") + _tlv(0x30, _tlv(0x06, b"\x2a") + _tlv(0xA0, _tlv(
+                        0x30, _tlv(0x02, b"\x03") + _tlv(0x31, b"") + _tlv(0xA0, b"")))))):   # three parts
+            self.assertIsNone(O.token_with_admitted_certificates(bad, at=AT), bad.hex()[:40])
 
 
 if __name__ == "__main__":

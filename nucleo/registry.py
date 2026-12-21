@@ -49,6 +49,28 @@ _HASHES = {"sha256": ("sha256", 32), "sha384": ("sha384", 48), "sha512": ("sha51
 _TIME_SOURCES = {"twine/1.0": NOT_BEFORE, "nist-beacon/2.0": NOT_BEFORE, "drand": NOT_BEFORE,
                  "rfc3161": NOT_AFTER}
 
+# 0.8.0, the keys of a certificate path (rule 6 of "A check by openssl"): family -> (least bits, the first day on which
+# such a key is no longer reliable, or None), the largest first. ECCG Agreed Cryptographic Mechanisms v3.0 (December
+# 2026), section 4.1: RSA with n >= 3000 agreed; 1900 to 2999 bits not agreed, a deadline left to each state (Note
+# 32-LegacyRSA), here 2029-01-01 as in EU DSS 6.5.2 constraint.xml; 1024 to 1899 bits up to 2019-10-01 (DSS, ETSI TS
+# 119 312). A key is reliable on a day before its date; below the last entry, on no day
+KEY_SIZES = {"RSA": ((3000, None), (1900, "2029-01-01"), (1024, "2019-10-01")),
+             "RSA-PSS": ((3000, None), (1900, "2029-01-01"), (1024, "2019-10-01"))}
+NEVER = "0000-01-01"
+
+
+def key_size_until(family, bits):
+    """The first day ("YYYY-MM-DD") on which a key of `family` and `bits` is no longer reliable, None when no day is
+    given, NEVER below the smallest size. A family outside KEY_SIZES is refused."""
+    if type(family) is not str or family not in KEY_SIZES:
+        raise RegistryRefused("unknown_algorithm", "key family")
+    if type(bits) is not int:
+        raise TypeError("bits is an int")
+    for least, until in KEY_SIZES[family]:
+        if bits >= least:
+            return until
+    return NEVER
+
 
 def _year(year, where="year"):
     if type(year) is not int or not 1970 <= year <= 9999:

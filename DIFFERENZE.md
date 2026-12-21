@@ -284,3 +284,34 @@ dimensione), perché quei byte possono essere una parte del file; il limite è c
 due volte e un file con due letture diverse è rifiutato: una riscrittura sul posto di uguale dimensione nello stesso
 scatto dell'orologio del file system non cambia né dimensione né istante; due letture uguali non sono un lucchetto.
 Errore: `ReadRefused` (sottoclasse di ValueError).
+
+## Chiavi del cammino — `nucleo/openssl.py`, regola 6 (0.8.0, 21/12/2026)
+
+Fonti nei lavori dello stesso autore: pq-scitt `src/pq_scitt/scitt/timestamp.py`, `_problema_chiave` (commit df7d15e,
+Apache-2.0), che tiene ogni emittente del cammino, ancora compresa, a RSA di almeno 2048 bit o ECDSA su P-256, P-384,
+P-521, con `cryptography`; cvpayment ha la stessa lista, war_verify solo P-256 e P-384 (censimento del 21/12).
+**Diverso:**
+- la chiave si legge dal DER del certificato con il lettore della regola 5, senza `cryptography`;
+- la lista segue ECCG Agreed Cryptographic Mechanisms v3.0 (dicembre 2026), richiamata dai Reg. di esecuzione (UE)
+  2025/1929 (TIS-7.6.2-05A) e 2025/1942 (VPR-B-16): senza data RSA di almeno 3000 bit, ECDSA sulle curve concordate
+  (P-256, P-384, P-521, brainpoolP256r1/P384r1/P512r1), Ed25519, Ed448, ML-DSA e SLH-DSA puro di 192 e 256 bit; RSA
+  da 1900 a 2999 bit fino al 2028-12-31 (data di EU DSS 6.5.2, perché ACM lascia la scadenza agli Stati); RSA da 1024
+  a 1899 bit fino al 2019-09-30; esponente RSA dispari con 2^16 < e < 2^256; FRP256v1 è concordata ma né OpenSSL
+  3.0.22 né `cryptography` 50.0.1 la leggono: qui è rifiutata;
+- il giudizio è in un giorno `at` (quello della verifica, o della prova di esistenza: il tempo dell'anello successivo
+  di `omega-renewal/1`); le date di RSA sono in `registry.KEY_SIZES`;
+- il motivo è `weak_key` (INDETERMINATE/CRYPTO_CONSTRAINTS_FAILURE_NO_POE di ETSI EN 319 102-1 V1.4.1, §5.2.8.4.1),
+  distinto da `not_read`; in pq-scitt la stessa chiave dava «marca non valida»;
+- per chi verifica con openssl: `CHAIN` a livello 2 (rifiuta RSA sotto 2048 bit, non secp256k1) e due filtri,
+  `admitted_certificates` e `token_with_admitted_certificates`, che danno a openssl solo i certificati di chiavi
+  ammesse, poi la verifica con `LOOSE` (livello 1): il cammino che openssl costruisce è fatto di quelle. Un certificato
+  debole fuori dal cammino non cambia l'esito; un gemello debole di un certificato del cammino non viene scelto.
+  `-show_chain` di `verify` dà solo i nomi (non dice quale di due certificati con lo stesso nome) e `ts -verify` non lo
+  ha: per questo il filtro e non la lettura del cammino.
+**Diverso da EU DSS 6.5.2 (`constraint.xml`, LGPL-2.1, letto e non copiato), dichiarato:** RSA di 3000 bit e più senza
+fine (DSS: 2035-01-01 per RSA, nessuna per RSASSA-PSS); sotto 1024 bit mai (DSS: 786-1023 fino al 2010-08-01); DSS
+guarda solo i bit delle curve e prenderebbe secp256k1, qui solo le curve concordate; DSS lascia fuori EdDSA, ML-DSA e
+SLH-DSA, qui ammessi come in ACM v3.0 §5.2 (la Nota 52 chiede di combinare ML-DSA con uno schema classico: qui una
+chiave ML-DSA da sola è ammessa nel cammino, la combinazione resta al lavoro).
+**Non fatto:** le date per dimensione non entrano nelle versioni di `extended` (una tabella della versione del nucleo);
+il ricalcolo nei lavori (copia della 0.8.0, filtri, `at`) è di ogni lavoro.
