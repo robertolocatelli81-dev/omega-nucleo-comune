@@ -338,7 +338,13 @@ it after reading), floats as Python floats.
    Compared with EU DSS 6.5.2, the validation library of the European Commission (LGPL-2.1; its default policy
    `constraint.xml`, `Cryptographic` with `Level="FAIL"`, but `LevelAfterUpdate="WARN"` for a date after its
    `UpdateDate` 2026-11-01, as 2029-01-01 and 2035-01-01: there DSS warns, here it is a reason; read, no code copied): the same days for RSA of 1024 to 2999
-   bits; DSS ends RSA of 3000 bits or more on 2035-01-01 and RSASSA-PSS never, here neither ends, as in ACM v3.0; DSS
+   bits; DSS ends RSA of 3000 bits or more on 2035-01-01 when the signature is made with the padding of PKCS #1 v1.5
+   (`sha256WithRSAEncryption` and the like), and never when it is made with RSASSA-PSS: that day belongs to the algorithm of a
+   signature, not to the size of a key (ETSI TS 119 312 V2.1.1, clause 3.4 and Tables 2 and 4: RSA-PKCS#1v1_5 is "L", a
+   legacy mechanism "with a deprecation/phasing out date of 31.12.2034 and which might be extended", and RSA-PSS is "R";
+   ECCG ACM v3.0, section 5.2, agrees both, "A", and gives neither a day). This core reads the key of each certificate
+   and not the algorithm its signature is made with: here an RSA key of 3000 bits or more has no end under either
+   padding, and the day of PKCS #1 v1.5 is not applied by this version; DSS
    takes RSA of 786 to 1023 bits up to 2010-08-01, here never; DSS takes ECDSA by its size alone (256 bits or more,
    no date), so secp256k1 too, here only the agreed curves; DSS's default policy leaves EdDSA out ("Not referenced in
    ETSI/SOGIS"), and ML-DSA and SLH-DSA, here they are taken, as ACM v3.0 section 5.2 lists them. NIST SP 800-131A Rev. 2

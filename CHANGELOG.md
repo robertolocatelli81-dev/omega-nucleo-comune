@@ -21,7 +21,8 @@
     reader of rule 5: no dependency, no clock.
   - `nucleo/registry.py`: `KEY_SIZES` and `key_size_until(family, bits)`, the days of the RSA sizes (and, below, of the digests of rule 5). Compared with EU
     DSS 6.5.2 (`constraint.xml`): the same days from 1024 to 2999 bits; no end for 3000 bits or more (DSS: 2035-01-01
-    for RSA); nothing under 1024 bits; secp256k1 and the curves not agreed refused; EdDSA, ML-DSA and SLH-DSA taken.
+    when the signature is made with the padding of PKCS #1 v1.5, never with RSASSA-PSS; ETSI TS 119 312 V2.1.1 has
+    PKCS #1 v1.5 "L" to 31.12.2034: a day of the algorithm of a signature, which this version does not read); nothing under 1024 bits; secp256k1 and the curves not agreed refused; EdDSA, ML-DSA and SLH-DSA taken.
   - `admitted_certificates(pem, at=)` and `token_with_admitted_certificates(reply, at=)`: the certificates of a file,
     and of a token, whose key is admitted on `at`, and the reasons of the others. The work gives openssl only those,
     so the path it builds is made of admitted keys; a weak certificate off the path, in the token or among the anchors,
