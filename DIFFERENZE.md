@@ -297,7 +297,13 @@ P-521, con `cryptography`; cvpayment ha la stessa lista, war_verify solo P-256 e
   (P-256, P-384, P-521, brainpoolP256r1/P384r1/P512r1), Ed25519, Ed448, ML-DSA e SLH-DSA puro di 192 e 256 bit; RSA
   da 1900 a 2999 bit fino al 2028-12-31 (data di EU DSS 6.5.2, perché ACM lascia la scadenza agli Stati); RSA da 1024
   a 1899 bit fino al 2019-09-30; esponente RSA dispari con 2^16 < e < 2^256; FRP256v1 è concordata ma né OpenSSL
-  3.0.22 né `cryptography` 50.0.1 la leggono: qui è rifiutata;
+  3.0.22 né `cryptography` 50.0.1 la leggono: qui è rifiutata; rifiutati anche, benché concordati, DSA con
+  log2(p) >= 3000 (ACM v3.0 §4.2 e §5.2), XMSS, LMS e HSS (ACM v3.0 §5.2; ETSI TS 119 312 V2.1.1 §6.2.2.7) e HashSLH-DSA
+  nei certificati (TS 119 312 §6.2.2.6): non sono supportati qui, e per loro `weak_key` vuol dire «non ammesso da questo
+  nucleo»;
+- per l'Italia: le regole tecniche AgID v1.1 (det. 121/2019, §3.1) non danno una lista; le linee guida ACN «Funzioni
+  crittografiche - Firme digitali» v1.0 (12/05/2026) dicono RSA-2048 obsoleta da gennaio 2026 e raccomandano almeno 3072
+  bit per le chiavi che firmano, senza una data per la verifica di ciò che hanno firmato: la data resta quella di DSS;
 - il giudizio è in un giorno `at` (quello della verifica, o della prova di esistenza: il tempo dell'anello successivo
   di `omega-renewal/1`); le date di RSA sono in `registry.KEY_SIZES`;
 - il motivo è `weak_key` (INDETERMINATE/CRYPTO_CONSTRAINTS_FAILURE_NO_POE di ETSI EN 319 102-1 V1.4.1, §5.2.8.4.1),

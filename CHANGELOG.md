@@ -4,7 +4,8 @@
 
 - Security, rule 6 of "A check by openssl" in README.md: every key of a path is admitted. Since 0.3.0 (commit 3018830,
   2026-12-11) `CHAIN` was `-auth_level 1`, which took a path with an RSA key of 1024 bits (the signer's, an
-  intermediate's or the anchor's), and at any level openssl takes one on secp256k1 (128 bits of security). Measured on
+  intermediate's or the anchor's), and openssl takes one on secp256k1 (128 bits of security) at every level that takes P-256 (up to 3; levels 4
+  and 5 refuse both). Measured on
   2026-12-21 with OpenSSL 3.0.22 on eight chains of a census of the works. Now:
   - `CHAIN` is `-auth_level 2 -propquery ""`: RSA under 2048 bits on the path openssl builds is refused. `LOOSE`
     (`-auth_level 1`) serves the check of certificates rule 6 has judged, and its second run.
@@ -25,7 +26,7 @@
     and of a token, whose key is admitted on `at`, and the reasons of the others. The work gives openssl only those,
     so the path it builds is made of admitted keys; a weak certificate off the path, in the token or among the anchors,
     changes nothing, and a weak twin of a certificate of the path (its name, another key) is not chosen.
-  - Tests: `PathKeys` (7: 35 admitted keys, 38 refused as `weak_key` and 15 as `not_read`, each with and without a
+  - Tests: `PathKeys` (7: 35 admitted keys, 40 refused as `weak_key` and 15 as `not_read`, each with and without a
     version field; the days of RSA and a malformed `at`; certificates not read; the index on the path; PEM files; the
     certificates of a token, unchanged byte for byte when nothing is left out; DER lengths written); in `Chains` (OpenSSL 3):
     `test_level_2_refuses_rsa_of_1024_bits` (with level 1 as the control), `test_rule_6_on_the_path_openssl_builds` (14

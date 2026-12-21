@@ -702,6 +702,8 @@ class PathKeys(unittest.TestCase):
             "brainpoolP224r1": _ec("1.3.36.3.3.2.8.1.1.5", 28),
             "EC explicit parameters": _spki(EC, b"\x04" + b"\x01" * 64, _tlv(0x30, _int(1))),
             "EC no parameters": _spki(EC, b"\x04" + b"\x01" * 64),
+            "EC no parameters, a point of one byte": _spki(EC, b"\x04"),     # no curve, no size: not a size of 0
+            "EC explicit parameters, a point of one byte": _spki(EC, b"\x02", _tlv(0x30, _int(1))),
             "EC two parameters": _spki(EC, b"\x04" + b"\x01" * 64, _tlv(0x06, _oid_der("1.2.840.10045.3.1.7")) * 2),
             "P-256 point of P-384": _spki(EC, b"\x04" + b"\x01" * 96, _tlv(0x06, _oid_der("1.2.840.10045.3.1.7"))),
             "P-256 point cut": _spki(EC, b"\x04" + b"\x01" * 63, _tlv(0x06, _oid_der("1.2.840.10045.3.1.7"))),

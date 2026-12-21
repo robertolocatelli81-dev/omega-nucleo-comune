@@ -275,13 +275,21 @@ it after reading), floats as Python floats.
    - RSA of 1024 to 1899 bits: admitted on a day before 2019-10-01; under 1024 bits, on no day.
    - Every RSA key has an odd exponent e, 2^16 < e < 2^256.
    - Anything else is refused on every day: another curve (secp256k1, P-224, FRP256v1), explicit curve parameters, DSA,
-     HashML-DSA, HashSLH-DSA, SLH-DSA of 128 bits, an algorithm not named, a key not read.
+     HashML-DSA, HashSLH-DSA, SLH-DSA of 128 bits, LMS, HSS, XMSS, an algorithm not named, a key not read. Some of
+     these are agreed and not supported here, and so refused as well: DSA with log2(p) >= 3000 and log2(q) >= 250 (ACM
+     v3.0 sections 4.2 and 5.2), XMSS, LMS and HSS (ACM v3.0 section 5.2; ETSI TS 119 312 V2.1.1 clause 6.2.2.7),
+     FRP256v1 (below), and HashSLH-DSA in certificates (ETSI TS 119 312 V2.1.1 clause 6.2.2.6, with a pre-hash of at
+     least 192 bits of collision resistance). For them `weak_key` means "not admitted by this core", not "weak".
    The days of RSA are `registry.KEY_SIZES`, read by `registry.key_size_until`. Sources, read on 2026-12-21: ECCG
    "Agreed Cryptographic Mechanisms" v3.0 (December 2026, published by ENISA), section 4.1 (RSA agreed with n >= 3000
-   and log2(e) > 16; 1900 to 2999 bits "not agreed", a deadline set on a national level, Note 32-LegacyRSA; Italy sets
-   none: the technical rules of AgID, version 1.1, adopted by determination 121/2019, section 3.1, leave qualified
-   providers free to use the algorithms and key lengths "adeguati" to Regulation (EU) No 910/2014, Article 24(2)(e),
-   so the day 2029-01-01 above is that of EU DSS 6.5.2), the agreed
+   and log2(e) > 16; 1900 to 2999 bits "not agreed", a deadline set on a national level, Note 32-LegacyRSA. In Italy
+   the technical rules of AgID, version 1.1, adopted by determination 121/2019, section 3.1, leave qualified providers
+   free to use the algorithms and key lengths "adeguati" to Regulation (EU) No 910/2014, Article 24(2)(e); the
+   guideline of the national cybersecurity agency ACN, "Linee guida funzioni crittografiche - Firme digitali" version
+   1.0 (2026-05-12), calls RSA of 2048 bits obsolete from January 2026 and recommends at least 3072 bits, for the keys
+   that sign, and gives no day for checking what such keys signed (Law 90/2024, Article 9, asks some public bodies to
+   verify that their software follows ACN's guidelines). No Italian text read gives a day for the check, so the day
+   2029-01-01 above is that of EU DSS 6.5.2), the agreed
    elliptic curves of section 4.3 and the signature schemes of section 5.2 (EdDSA, ML-DSA, SLH-DSA at security levels 3
    and 5, Note 53; Note 52 asks that ML-DSA be combined with a classical scheme: here an ML-DSA key alone is admitted,
    as a key of the path, and the combination is the work's); the companion "Deprecated ACM mechanisms" version 1.0
@@ -414,7 +422,7 @@ Where each function comes from and what changed: DIFFERENZE.md.
 ## 0.8.0 (dated 2026-12-21, the day of its last changes; released when the tag `v0.8.0` has its GitHub release)
 
 - Security: rule 6 of "A check by openssl". `CHAIN` is at level 2, and every key of a path is admitted; up to 0.7.0,
-  since 0.3.0, `CHAIN` took a path with an RSA key of 1024 bits, and openssl takes one on secp256k1 at any level.
+  since 0.3.0, `CHAIN` took a path with an RSA key of 1024 bits, and openssl takes one on secp256k1 at every level that takes P-256 (up to 3).
   Each work that checks a chain copies 0.8.0 and gives openssl the certificates `admitted_certificates` and
   `token_with_admitted_certificates` keep. Details: CHANGELOG.md.
 - `nucleo/ed25519_order.py`: with PyNaCl 1.6.2 or later installed, `key_problem` is faster. Details: CHANGELOG.md.
