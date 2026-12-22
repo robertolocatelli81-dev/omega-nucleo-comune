@@ -342,3 +342,20 @@ qui da quel giorno è un motivo.
 (`omega_cra_evol/time_anchor.py`), ap2-evidence-pack (`ap2_evidence.py`), omega-evidence (`omega_evidence/_tsa_keyid.py`);
 nei rami di lavoro anche agent-payment-chain (`apc_registry.py`), omega-supply-evidence (`omega_supply/legalita/marca.py`),
 omega-spacewatch (`anchor_time.py`), omega-health-companion (`verbale_probatorio.py`).
+
+## Chiavi EdDSA del cammino e chiavi di Ed448 — `nucleo/openssl.py` regola 6, `nucleo/ed448_order.py` (0.9.0, 22/12/2026)
+
+Origine: rilievo R3 di NEMESIS su cryptovalid-opencore (22/12): con una CA fissata di chiave Ed25519 01‖0^31, una foglia
+TSA «firmata» 01‖0^63 da chi non ha la chiave della CA è accettata da `openssl verify` e da `cryptography`
+(`verify_directly_issued_by`), e una CRL forgiata allo stesso modo è letta come della CA. La regola 6 della 0.8.0
+giudicava la chiave per tipo e lunghezza: 32 ottetti Ed25519 qualsiasi passavano.
+**Diverso:** `_key` passa ogni chiave Ed25519 a `ed25519_order.key_problem` (il codice della 0.7.0, invariato) e ogni
+chiave Ed448 a `ed448_order.key_problem`; una chiave rifiutata è il motivo nuovo `eddsa_point`, non `weak_key`, perché
+nessuna prova di esistenza la salva. **Ed448:** nessun lavoro dello stesso autore aveva un controllo da copiare
+(censimento del 22/12: Ed448 vi compare solo per essere rifiutato); il modulo è scritto da RFC 8032 5.2 (decodifica
+5.2.3, addizione 5.2.4) e provato sui punti trovati dalla curva, sulle chiavi dei vettori di RFC 8032 7.4 (lette dal
+testo dell'RFC e rifatte con `cryptography` dalle chiavi segrete) e su chiavi generate da `cryptography`. Misura che lo
+motiva: con OpenSSL 3.0.22 la chiave (1, 0) di ordine 4 prende R = (1, 0), S = 0 su ogni messaggio e su un
+certificato; Ed448 resta nella lista (ETSI TS 119 312 V2.1.1 clausola 6.2, ECCG ACM v3.0 sezione 5.2), con questa
+regola. **Non aggiunto:** un controllo di R sulla firma dei certificati: sotto una chiave del sottogruppo OpenSSL e
+`cryptography` rifiutano ogni R di ordine piccolo (72 prove, 22/12).

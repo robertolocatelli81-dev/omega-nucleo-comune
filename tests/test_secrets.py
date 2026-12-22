@@ -322,16 +322,16 @@ class TheCoreSaysNothingElse(unittest.TestCase):
 
     def test_census(self):
         src = self.source()
-        self.assertEqual(sorted(src), ["__init__.py", "bell_beacon.py", "canonical.py", "ed25519_order.py", "files.py",
-                                       "isolation.py", "jsonio.py", "longterm.py", "mldsa.py", "openssl.py",
+        self.assertEqual(sorted(src), ["__init__.py", "bell_beacon.py", "canonical.py", "ed25519_order.py", "ed448_order.py",
+                                       "files.py", "isolation.py", "jsonio.py", "longterm.py", "mldsa.py", "openssl.py",
                                        "programs.py", "registry.py"])
         # 0.6.0: bell_beacon reads the texts it is given, opens nothing, starts nothing; a refusal names a field or
         # a position, never a value (tests/test_bell_beacon.py, Generated)
         # 0.6.0: registry and longterm likewise, and they read no clock: the time of a check is given by the caller
-        # 0.7.0: ed25519_order is arithmetic on the bytes it is given: no file, no child, no clock
-        for name in ("bell_beacon.py", "registry.py", "longterm.py", "ed25519_order.py"):
+        # 0.7.0: ed25519_order is arithmetic on the bytes it is given: no file, no child, no clock; 0.9.0: ed448_order too
+        for name in ("bell_beacon.py", "registry.py", "longterm.py", "ed25519_order.py", "ed448_order.py"):
             self.assertIsNone(re.search(r"\bopen\(|subprocess|environ|import (socket|urllib|http)", src[name]), name)
-        for name in ("registry.py", "longterm.py", "ed25519_order.py"):
+        for name in ("registry.py", "longterm.py", "ed25519_order.py", "ed448_order.py"):
             self.assertIsNone(re.search(r"time\.time|datetime|\bnow\(|localtime|gmtime\(\)", src[name]), name)
         every = "\n".join(src.values())
         self.assertEqual(set(re.findall(r"""environ(?:\.get\(|\[)\s*["'](\w+)["']""", every)),

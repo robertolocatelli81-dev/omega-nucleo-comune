@@ -4,7 +4,8 @@
 
 Unified from ap2-evidence-pack `_run_openssl`, `_crashed`, `_anchors_above` (commit ec5e608), omega-evidence
 `_tsa_keyid.anchors_above` (dac3d5b) and agent-payment-chain `apc_registry._signing_cas` (498b715); DIFFERENZE.md.
-The keys of a path (rule 6, 0.8.0): after pq-scitt `_problema_chiave` (df7d15e), read here from the DER."""
+The keys of a path (rule 6, 0.8.0): after pq-scitt `_problema_chiave` (df7d15e), read here from the DER; an EdDSA key is
+a point of the subgroup of order L (0.9.0), by ed25519_order and ed448_order."""
 import base64
 import binascii
 import datetime
@@ -13,6 +14,7 @@ import re
 import subprocess
 from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from . import ed448_order, ed25519_order
 from .programs import run_program, which_absolute
 from .registry import NEVER, key_size_until
 
@@ -225,7 +227,10 @@ _RAW = {"1.3.101.112": 32, "1.3.101.113": 57,                                   
         # pure SLH-DSA, SHA2 and SHAKE, 192s, 192f, 256s, 256f
         **{"2.16.840.1.101.3.4.3.%d" % n: size for n, size in ((22, 48), (23, 48), (24, 64), (25, 64),
                                                                 (28, 48), (29, 48), (30, 64), (31, 64))}}
-KEY_REASONS = ("weak_key", "not_read")
+# 0.9.0: an Ed25519 or Ed448 key off the subgroup of order L. OpenSSL 3.0.22 takes a certificate "signed" under the key
+# 01||0^31 by 01||0^63, by anyone (measured 2026-12-22): no proof of existence saves it, unlike weak_key
+_POINT = {"1.3.101.112": ("Ed25519", ed25519_order.key_problem), "1.3.101.113": ("Ed448", ed448_order.key_problem)}
+KEY_REASONS = ("weak_key", "not_read", "eddsa_point")
 NOT_READ = ("not_read", "its key is not read")
 ADMITTED = ("RSA of 3000 bits or more (1900 to 2999 bits before 2029-01-01), ECDSA on P-256, P-384, P-521 or "
             "brainpoolP256r1/P384r1/P512r1, Ed25519, Ed448, ML-DSA, or SLH-DSA of 192 or 256 bits")
@@ -286,7 +291,10 @@ def _key(der: bytes, at: str) -> Optional[Tuple[str, str]]:
         return None if (len(pub) == 1 + 2 * size and pub[:1] == b"\x04"
                         or len(pub) == 1 + size and pub[:1] in (b"\x02", b"\x03")) else weak
     if oid in _RAW:
-        return None if not params and len(pub) == _RAW[oid] else weak
+        if params or len(pub) != _RAW[oid]:
+            return weak
+        why = oid in _POINT and _POINT[oid][1](pub)
+        return ("eddsa_point", "its %s key is refused (%s)" % (_POINT[oid][0], why)) if why else None
     return weak
 
 
@@ -294,8 +302,10 @@ def path_key_problem(certs: Sequence[bytes], *, at: str) -> Optional[Tuple[str, 
     """Rule 6: None when the key of every certificate of `certs` (DER, the path from the signer to its anchor, anchor
     included) is admitted; else (reason, message) for the first that is not, reason one of KEY_REASONS: `weak_key`, a key
     outside the list, is indeterminate without a proof of existence (ETSI EN 319 102-1 V1.4.1, 5.2.8.4.1); `not_read`
-    a certificate whose key is not read. `at`, "YYYY-MM-DD", is the day the keys are judged on: the day of the check, or
-    the day of a proof of existence (the time of the next link of an omega-renewal/1 chain)."""
+    a certificate whose key is not read; `eddsa_point` (0.9.0), an Ed25519 or Ed448 key that is not a point of the
+    subgroup of order L (not decoded, of small or of mixed order): anyone signs under some of them, on every day. `at`,
+    "YYYY-MM-DD", is the day the keys are judged on: the day of the check, or the day of a proof of existence (the time
+    of the next link of an omega-renewal/1 chain)."""
     _day(at)
     for i, c in enumerate(certs):
         if not isinstance(c, (bytes, bytearray)):

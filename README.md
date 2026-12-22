@@ -4,14 +4,14 @@ The common core of Roberto Locatelli's works. The works stay separate; the core 
 copies it into each of them (vendoring), with a manifest of sha256 digests: every work stays installable alone, with
 no new dependency, and its CI tells a copy that was changed or left behind.
 
-Version 0.8.0. Standard library only (PyNaCl 1.6.2 or later, when installed, makes `ed25519_order.key_problem` faster; nothing needs it), Python >= 3.9, Linux, macOS and Windows. Licence Apache-2.0 (LICENSE, NOTICE).
+Version 0.9.0. Standard library only (PyNaCl 1.6.2 or later, when installed, makes `ed25519_order.key_problem` faster; nothing needs it), Python >= 3.9, Linux, macOS and Windows. Licence Apache-2.0 (LICENSE, NOTICE).
 
 | Module | Functions |
 |---|---|
 | `nucleo/programs.py` | `which_absolute(name)`: a program of an absolute PATH folder (on Windows one that names its drive), never the current folder; `run_program(argv, env=, timeout=)`: no shell (on Windows a `.bat` or `.cmd` file is refused: the system would run it through `cmd.exe`), the environment given and nothing else, stdin empty |
 | `nucleo/files.py` | `create_exclusive`, `create_private`, `private_tmpdir`: a random name, `O_CREAT\|O_EXCL\|O_NOFOLLOW`, at most 64 tries and only on a name already taken; on Windows the access list of the owner alone, and a name the system reserves is refused; `read_regular(path, limit)` (0.7.0): the bytes of a regular file of at most `limit` bytes, a FIFO, a device or a folder refused without blocking, a file whose size or modification time changes while read refused (`ReadRefused`) |
 | `nucleo/jsonio.py` | `json_loads_strict(s, max_depth=512)`: the loader for data from outside, under the rule "Strict JSON" below; `json_loads_bounded(s, max_depth=512)`: nesting refused by a linear scan before the parser, the same bound on every Python, every encoding json.loads reads and wherever the caller stands in its stack (no other rule: duplicates, NaN, a BOM in bytes pass as in json.loads) |
-| `nucleo/openssl.py` | `run_openssl(args, env=, timeout=)`: openssl's answer, or `NotRun`; `anchors_above(...)`; `CHAIN`: the options of a chain check (`LOOSE`, 0.8.0: rule 2 alone, for certificates rule 6 has judged); `weak_token_signature(reply, at=)`, `SIGNER_DIGESTS` (0.5.0; `at` and the day of the digests of 224 bits, 0.8.0); `path_key_problem(certs, at=)`, `admitted_certificates(pem, at=)`, `token_with_admitted_certificates(reply, at=)`, `KEY_REASONS`, `ADMITTED` (0.8.0). Rule "A check by openssl" below |
+| `nucleo/openssl.py` | `run_openssl(args, env=, timeout=)`: openssl's answer, or `NotRun`; `anchors_above(...)`; `CHAIN`: the options of a chain check (`LOOSE`, 0.8.0: rule 2 alone, for certificates rule 6 has judged); `weak_token_signature(reply, at=)`, `SIGNER_DIGESTS` (0.5.0; `at` and the day of the digests of 224 bits, 0.8.0); `path_key_problem(certs, at=)`, `admitted_certificates(pem, at=)`, `token_with_admitted_certificates(reply, at=)`, `KEY_REASONS`, `ADMITTED` (0.8.0; the reason `eddsa_point`, 0.9.0). Rule "A check by openssl" below |
 | `nucleo/mldsa.py` | `mldsa_private_class(level)`: the private key class of `cryptography` for ML-DSA-44, -65 or -87 when the ALGORITHM is there, else None: the module `mldsa` can be there without it (the Linux wheel of 47.0.0) |
 | `nucleo/isolation.py` | `run_isolation_test(argv_a, argv_b, env=, rounds=2000, wrapper_a=, wrapper_b=)`, `play(ask_a, ask_b)`, `chsh_statistic(records)`: do two parties pass information while they answer? Rule "Isolation by CHSH" below |
 | `nucleo/registry.py` | `DEFAULT` (`omega-registry/1`), `Registry.signature_status(name, year)`, `allowed_until(name)`, `hash_function(name)`, `time_source_role(kind)`, `extended(version, ...)` (0.6.0): the closed, versioned lists of signature algorithms, hash functions and sources of time; `KEY_SIZES`, `key_size_until(family, bits)` (0.8.0): the days of the RSA keys of a certificate path and of the digests of a token's signature. Rule "Algorithms and sources of time" below |
@@ -19,6 +19,7 @@ Version 0.8.0. Standard library only (PyNaCl 1.6.2 or later, when installed, mak
 | `nucleo/bell_beacon.py` | `verify_strand(text, pinned=)`, `verify_tixel(text, strand)`, `verify_run(strand, texts)`, `not_before(...)`, `CURBY_CHAINS` (0.6.0): offline check of the records of a Twine beacon such as CURBy. Rule "A Twine beacon" below |
 | `nucleo/canonical.py` | `canonical_json_sorted_ascii` (the form of the current formats, NaN refused) and `canonical_json_jcs` (RFC 8785) |
 | `nucleo/ed25519_order.py` | `key_problem(pub)`, `r_problem(sig)`, `strict_problem(pub, sig, key_cache=None)` (0.7.0): an Ed25519 public key or R that RFC 8032 5.1.3 does not decode, or of small order, or a key of mixed order, named before the library's equation. Rule "Ed25519 keys and R" below. From 0.8.0, with PyNaCl installed, a key libsodium's `crypto_core_ed25519_is_valid_point` takes is answered without the multiplication by L (2000 keys: 2.80 s, 0.164 s with PyNaCl 1.6.2; one machine, 2026-12-21), after that function has answered as `key_problem` on 17 keys at import (libsodium before 1.0.21, PyNaCl up to 1.6.1, does not, and is not used); any other key is answered by the Python code, with its reason |
+| `nucleo/ed448_order.py` | `key_problem(pub)` (0.9.0): an Ed448 public key that RFC 8032 5.2.3 does not decode, or of small order, or of mixed order. Rule "Ed448 keys" below |
 
 ## A Twine beacon (rule of version 0.6.0)
 
@@ -350,10 +351,25 @@ it after reading), floats as Python floats.
    ETSI/SOGIS"), and ML-DSA and SLH-DSA, here they are taken, as ACM v3.0 section 5.2 lists them. NIST SP 800-131A Rev. 2
    (March 2019, final; Rev. 3 is an initial public draft of October 2024, read on csrc.nist.gov on 2026-12-21), Table 2,
    verification: RSA of 2048 bits or more "Acceptable", 1024 to 2047 bits "Legacy use".
+   - An Ed25519 or Ed448 key is admitted only when it is a point of the subgroup of order L (0.9.0): one that RFC 8032
+     does not decode, of small order or of mixed order (`ed25519_order.key_problem`, `ed448_order.key_problem`: rules
+     "Ed25519 keys and R" and "Ed448 keys" below) is `eddsa_point`, on every day. The key 01||0^31 of Ed25519 and the
+     key (1, 0) of Ed448 take, under OpenSSL 3.0.22 and `cryptography` 50.0.1, one signature on every message (R of
+     small order, S = 0): a root with such a key "signs" any certificate and any CRL, made by one without its private key
+     (measured on 2026-12-22, `tests/test_openssl.py`, `test_rule_6_refuses_an_eddsa_anchor_anyone_signs_under`, and
+     with an RFC 3161 token in cryptovalid-opencore). This holds for the key of every certificate of the path, the root
+     or anchor included, and for the key of the certificate of the issuer of a CRL: a work that reads a CRL calls
+     `path_key_problem` on that certificate. No proof of existence keeps such a key: signatures under it prove nothing
+     on any day. RFC 8032 5.1.7 and 5.2.7 let a verifier check the cofactored equation, under which these keys verify;
+     ETSI TS 119 312 V2.1.1 clause 6.2 and ECCG ACM v3.0 section 5.2 agree EdDSA (Ed25519 and Ed448), so both stay in
+     the list, with this rule. A signature of a certificate with R of small order under a key of the subgroup needs no
+     rule here: OpenSSL 3.0.22 and `cryptography` 50.0.1 refuse it (each of the 8 small-order R of Ed25519 and the 4 of
+     Ed448, with S = 0, S = 1 and a random S: 72 checks, none taken; measured on 2026-12-22), since one without the
+     private key cannot make it verify, and the holder of the key signs what it wants anyway.
    A key outside the list on that day is `weak_key`: under ETSI EN 319 102-1 V1.4.1 (2024-06), clause 5.2.8.4.1 (and
    Table 5 of clause 5.1.3), the answer is INDETERMINATE, CRYPTO_CONSTRAINTS_FAILURE_NO_POE, not "not valid"; with a
    proof of existence from before the day the key stopped being reliable the validation passes (NOTE 2 there). A key
-   that is not read is `not_read`.
+   that is not read is `not_read`. An EdDSA key off the subgroup is `eddsa_point` (0.9.0), not valid on any day.
    With openssl. `CHAIN` is at level 2, which refuses RSA under 2048 bits on the path openssl builds (at level 1, up to
    0.7.0, RSA of 1024 bits passed: measured with OpenSSL 3.0.22 on 2026-12-21) but takes secp256k1, of 128 bits of
    security. So a work gives openssl only certificates of keys admitted on `at`: `admitted_certificates(pem, at=)` for
@@ -366,6 +382,8 @@ it after reading), floats as Python floats.
    on a day of a proof before 2019-10-01. A work that checks a certificate with `verify` also calls
    `path_key_problem([leaf], at=)`. When the check on what was kept is refused and something was left out, the work
    runs it again on the files as given with `LOOSE`: if that passes, the answer is `weak_key`, else the refusal stands.
+   When a reason left out is `eddsa_point` (0.9.0) there is no second run: the answer is `eddsa_point`, since openssl
+   takes the forged path (the second run would make it `weak_key`, a key that a proof of existence keeps).
    A work that does not filter keeps `CHAIN`. A work that builds the path itself calls `path_key_problem(path, at=)`.
    Nothing here needs `cryptography` (the key is read from the DER of the certificate) or reads a clock.
 
@@ -410,7 +428,7 @@ python3 nucleo_sync.py check <repo>                 # 0 identical, 1 modified/st
 `node_modules`; a folder it cannot list, or a linked folder with a manifest in it, is a refusal. The commit it prints is
 the one the manifest names: what it compares is the files. `copy` never writes through a link.
 
-The vendored folder holds the eleven modules, LICENSE, NOTICE and `NUCLEO_MANIFEST.json`. The work marks it
+The vendored folder holds the twelve modules (thirteen files with `__init__.py`), LICENSE, NOTICE and `NUCLEO_MANIFEST.json`. The work marks it
 `<pkg>/_nucleo/** -text` in `.gitattributes`, so that every system checks out the bytes the manifest names.
 
 ## Tests
@@ -446,6 +464,26 @@ table (test). One scalar multiplication by L per distinct key (`key_cache`), thr
 for public values only. The code is cryptovalid-opencore's `ed25519_order.py` (0.21.0) as pq-scitt carries it, with
 one change: a key that is not bytes or bytearray is `key_not_decodable` before the cache is read.
 
+## Ed448 keys (rule of version 0.9.0)
+
+RFC 8032 5.2.7 lets a verifier check [4][S]B = [4]R + [4][k]A'. Under the key (1, 0), a point of order 4, OpenSSL
+3.0.22 through `cryptography` 50.0.1 takes R = (1, 0), S = 0 on every message, and so does `openssl verify` for a
+certificate "signed" so under a root of that key (`tests/test_ed448_order.py`, `WhyTheRuleExists`; the same for
+(-1, 0); the neutral point (0, 1) and (0, -1) are refused by that OpenSSL; measured on 2026-12-22). `key_problem(pub)`
+answers None or, in this order:
+
+1. `key_not_decodable`: the key is not 57 octets (bytes or bytearray), or RFC 8032 5.2.3 does not decode it (y >= p,
+   which a bit of 448 to 454 set makes; x = 0 with the sign bit set; no square root);
+2. `small_order_key`: [4]A is the neutral point (the four points of order 1, 2 and 4);
+3. `mixed_order_key`: [L]A is not the neutral point (a key plus a point of small order).
+
+Written from RFC 8032 5.2 (constants, decoding, the addition of 5.2.4, complete on this curve); no work had an Ed448
+check to copy (census of 2026-12-22). The four points of small order are found from the curve in the test, the base
+point and the public keys of the eight test vectors of RFC 8032 7.4 are taken, and so are keys made by `cryptography`.
+One scalar multiplication by L per key (about 0.01 s on one machine); not constant time, for public values only. There
+is no rule for R here: in the author's works Ed448 is named only to be refused (census of 2026-12-22), and with
+the key checked a small-order R under a key of the subgroup is refused by OpenSSL (measured, rule 6).
+
 ## Reading a file a caller names (0.7.0)
 
 `read_regular(path, limit)` opens without blocking and reads the type from the open descriptor: a FIFO (whose open
@@ -458,6 +496,14 @@ falls in the same tick of the file system's clock moves neither size nor time. T
 a caller whose writers may run at the same time takes a lock they honour.
 
 Where each function comes from and what changed: DIFFERENZE.md.
+
+## 0.9.0 (dated 2026-12-22, the day of its last changes; released when the tag `v0.9.0` has its GitHub release)
+
+- Security: rule 6 of "A check by openssl". An Ed25519 or Ed448 key of a path (the root or anchor included, and the
+  issuer of a CRL) that is not a point of the subgroup of order L is `eddsa_point`; up to 0.8.0 it was admitted, and
+  with a root of key 01||0^31 (Ed25519) or (1, 0) (Ed448) anyone made a certificate or a CRL that openssl and
+  `cryptography` take. New module `nucleo/ed448_order.py`. Each work that checks a chain copies 0.9.0. Details:
+  CHANGELOG.md.
 
 ## 0.8.0 (dated 2026-12-21, the day of its last changes; released when the tag `v0.8.0` has its GitHub release)
 

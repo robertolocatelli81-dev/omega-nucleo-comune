@@ -13,6 +13,7 @@ import unittest
 from unittest import mock
 
 import _common  # noqa: F401
+from nucleo import ed25519_order as eo
 from nucleo import openssl as O
 
 ENV = dict(os.environ)
@@ -438,6 +439,47 @@ class Chains(unittest.TestCase):
                           "-days", "2", "-outform", "DER").stdout
             self.assertEqual(O.path_key_problem([der], at=AT), want, alg)
 
+    def test_rule_6_refuses_an_eddsa_anchor_anyone_signs_under(self):
+        """0.9.0: a root of Ed25519 or Ed448 whose key is put, in its DER, to a point of small order, and a leaf "signed"
+        by R of small order, S = 0, by one without the root's key. OpenSSL 3.0.22 takes both chains (2026-12-22): the
+        nucleus refuses the root, whatever openssl answers; the real chain passes, an altered signature does not"""
+        for alg, point, size in (("ED25519", bytes([1]) + bytes(31), 64), ("ED448", (1 << 455).to_bytes(57, "little"), 114)):
+            self.do("genpkey", "-algorithm", alg, "-out", self.p("ed.key"))
+            self.do("req", "-new", "-x509", "-config", self.p("ext.cnf"), "-extensions", "ca", "-key", self.p("ed.key"),
+                    "-subj", "/CN=r", "-days", "2", "-out", self.p("root.crt"))
+            self.do("genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256", "-out", self.p("tsa.key"))
+            self.do("req", "-new", "-config", self.p("ext.cnf"), "-key", self.p("tsa.key"), "-subj", "/CN=t", "-out",
+                    self.p("tsa.csr"))
+            self.do("x509", "-req", "-in", self.p("tsa.csr"), "-CA", self.p("root.crt"), "-CAkey", self.p("ed.key"),
+                    "-set_serial", "9", "-days", "2", "-extfile", self.p("ext.cnf"), "-extensions", "tsa", "-out",
+                    self.p("tsa.crt"))
+            root, leaf = (self.do("x509", "-in", self.p(n + ".crt"), "-outform", "DER").stdout for n in ("root", "tsa"))
+            raw = self.do("pkey", "-in", self.p("ed.key"), "-pubout", "-outform", "DER").stdout[-len(point):]
+            self.assertEqual(root.count(raw), 1)
+            sig = point + bytes(size - len(point))
+            forged_root, forged_leaf = root.replace(raw, point)[:-size] + sig, leaf[:-size] + sig
+
+            def pem(der):
+                return b"-----BEGIN CERTIFICATE-----\n" + base64.encodebytes(der) + b"-----END CERTIFICATE-----\n"
+
+            def verify(anchor, cert):
+                self.put("a.pem", pem(anchor))
+                self.put("l.pem", pem(cert))
+                return run(["verify", *O.CHAIN, "-CAfile", self.p("a.pem"), "-no-CApath", "-no-CAstore",
+                            self.p("l.pem")]).returncode
+            self.assertEqual(verify(root, leaf), 0, alg)                                     # the real chain
+            self.assertIsNone(O.path_key_problem([leaf, root], at=AT), alg)
+            self.assertEqual(O.admitted_certificates(pem(root), at=AT), (pem(root), []), alg)
+            self.assertNotEqual(verify(root, leaf[:-1] + bytes([leaf[-1] ^ 1])), 0, alg)     # an altered signature
+            self.assertNotEqual(verify(root, forged_leaf), 0, alg)        # the forged signature under the real key
+            sys.stderr.write("%s: the forged chain taken by openssl alone: %s ... "
+                             % (alg, "yes" if verify(forged_root, forged_leaf) == 0 else "no"))
+            got = O.path_key_problem([forged_leaf, forged_root], at=AT)
+            self.assertEqual(got and got[0], "eddsa_point", alg)
+            self.assertEqual(got[1], "certificate 1 of the path: its %s key is refused (small_order_key)"
+                             % alg.replace("ED", "Ed"))
+            self.assertEqual(O.admitted_certificates(pem(forged_root), at=AT), (b"", ["eddsa_point"]), alg)
+
     def test_a_token_signed_over_sha1_passes_chain_and_is_refused_by_rule_5(self):
         self.cert("root", "r", "ca")
         self.cert("tsa", "t", "tsa", "root")
@@ -713,6 +755,35 @@ def _cert_der(spki, version=True):
 
 NULL = _tlv(0x05, b"")
 EC = "1.2.840.10045.2.1"
+# rule 6, 0.9.0: EdDSA keys that are points of the subgroup of order L, and keys that are not. Ed25519 from
+# tests/test_ed25519_order.py's points; Ed448 written here as octets (RFC 8032 7.4, the key of "Blank"; the points of
+# order 1, 2 and 4, (0, 1), (0, -1), (1, 0), (-1, 0); that key plus each of the last three, checked in test_ed448_order.py)
+_B = eo.decode((4 * pow(5, eo.p - 2, eo.p) % eo.p).to_bytes(32, "little"))
+ED25519_GOOD = eo.encode(eo.scalar_mul(123456789, _B))
+_P448 = 2 ** 448 - 2 ** 224 - 1
+ED448_GOOD = bytes.fromhex("5fd7449b59b461fd2ce787ec616ad46a1da1342485a70e1f8a0ea75d80e96778edf124769b46c7061bd6783df1e50f"
+                           "6cd1fa1abeafe8256180")
+ED_REFUSED = {"Ed25519 neutral": bytes([1]) + bytes(31), "Ed25519 of order 2": (eo.p - 1).to_bytes(32, "little"),
+              "Ed25519 of order 8": bytes.fromhex("c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a"),
+              "Ed25519 y = p": eo.p.to_bytes(32, "little"), "Ed25519 x = 0, sign bit": bytes([1]) + bytes(30) + b"\x80",
+              "Ed25519 not on the curve": b"\x02" + bytes(31), "Ed25519 0x01 * 32": b"\x01" * 32,
+              "Ed448 neutral": (1).to_bytes(57, "little"), "Ed448 of order 2": (_P448 - 1).to_bytes(57, "little"),
+              "Ed448 (1, 0)": (1 << 455).to_bytes(57, "little"), "Ed448 (-1, 0)": bytes(57),
+              "Ed448 y = p + 1": (_P448 + 1).to_bytes(57, "little"),
+              "Ed448 x = 0, sign bit": (1 | 1 << 455).to_bytes(57, "little"),
+              "Ed448 a bit of 448 to 454": (1 << 448).to_bytes(57, "little"), "Ed448 0x01 * 57": b"\x01" * 57}
+_T = eo.decode(ED_REFUSED["Ed25519 of order 8"])
+for _i in range(1, 8):
+    ED_REFUSED["Ed25519 of mixed order %d" % _i] = eo.encode(eo.add(eo.decode(ED25519_GOOD), eo.scalar_mul(_i, _T)))
+for _h in """
+78dd7d85f166050e43f9ff0d918d50f4fe8b937572b131b8bb593b6e35c9c8d73d2f7be150f0ff4f66cb0bb83271030c7771027ffa82d04f80
+a028bb64a64b9e02d31878139e952b95e25ecbdb7a58f1e075f158a27e169887120edb8964b938f9e42987c20e1af0932e05e5415017da9e00
+8722827a0e99faf1bc0600f26e72af0b01746c8a8d4ece4744a6c491c9363728c2d0841eaf0f00b09934f447cd8efcf3888efd80057d2fb000""".split():
+    ED_REFUSED["Ed448 of mixed order " + _h[:6]] = bytes.fromhex(_h)
+
+
+def _ed_spki(key):
+    return _spki("1.3.101.112" if len(key) == 32 else "1.3.101.113", key)
 
 
 def _ec(curve, size, form=4):
@@ -725,7 +796,7 @@ class PathKeys(unittest.TestCase):
             "RSA 4096, e = 2^255 + 1": _spki("1.2.840.113549.1.1.1", _rsa_key(4096, 2 ** 255 + 1), NULL),
             "RSA-PSS 2048": _spki("1.2.840.113549.1.1.10", _rsa_key(2048)),
             "RSA-PSS 2048 with parameters": _spki("1.2.840.113549.1.1.10", _rsa_key(2048), _tlv(0x30, b"")),
-            "Ed25519": _spki("1.3.101.112", b"\x01" * 32), "Ed448": _spki("1.3.101.113", b"\x01" * 57),
+            "Ed25519": _spki("1.3.101.112", ED25519_GOOD), "Ed448": _spki("1.3.101.113", ED448_GOOD),
             "ML-DSA-44": _spki("2.16.840.1.101.3.4.3.17", b"\x01" * 1312),
             "ML-DSA-65": _spki("2.16.840.1.101.3.4.3.18", b"\x01" * 1952),
             "ML-DSA-87": _spki("2.16.840.1.101.3.4.3.19", b"\x01" * 2592)}
@@ -808,6 +879,37 @@ class PathKeys(unittest.TestCase):
         for spki in self.NOT_READ.values():
             self.assertEqual(O.path_key_problem([_cert_der(spki)], at=AT),
                              ("not_read", "certificate 0 of the path: its key is not read"))
+
+    def test_eddsa_keys_off_the_subgroup(self):
+        """0.9.0: an Ed25519 or Ed448 key of small or mixed order, or not decoded, is eddsa_point, at every place of the
+        path, on every day (no proof of existence keeps it), in a file of certificates and in a token"""
+        good, weak = _cert_der(_ed_spki(ED25519_GOOD)), _cert_der(self.WEAK["RSA 1024"])
+        self.assertIsNone(O.path_key_problem([good, _cert_der(_ed_spki(ED448_GOOD))], at=AT))   # the control
+        for spki in (_ed_spki(ED25519_GOOD), _ed_spki(ED448_GOOD), self.GOOD["ML-DSA-65"]):   # None, not another falsy
+            self.assertIsNone(O._key(_cert_der(spki), AT))
+        for name, key in ED_REFUSED.items():
+            alg = "Ed25519" if len(key) == 32 else "Ed448"
+            bad = _cert_der(_ed_spki(key))
+            for version in (True, False):
+                got = O.path_key_problem([_cert_der(_ed_spki(key), version)], at=AT)
+                self.assertEqual(got and got[0], "eddsa_point", (name, got))
+            self.assertRegex(O.path_key_problem([bad], at=AT)[1], r"^certificate 0 of the path: its %s key is refused "
+                             r"\((key_not_decodable|small_order_key|mixed_order_key)\)$" % alg)
+            for at in ("1970-01-01", "2019-09-30", "9999-12-31"):
+                self.assertEqual(O.path_key_problem([bad], at=at)[0], "eddsa_point", (name, at))
+            for i, path in enumerate(([bad, good, good], [good, bad, good], [good, good, bad])):   # signer, sub, anchor
+                self.assertEqual(O.path_key_problem(path, at=AT)[1][:16], "certificate %d of" % i, name)
+            self.assertEqual(O.path_key_problem([weak, bad], at=AT)[0], "weak_key")   # the first of the path
+            self.assertEqual(O.path_key_problem([bad, weak], at=AT)[0], "eddsa_point")
+            b64 = base64.b64encode(bad)
+            pem = b"-----BEGIN CERTIFICATE-----\n" + b64 + b"\n-----END CERTIFICATE-----\n"
+            self.assertEqual(O.admitted_certificates(pem, at=AT), (b"", ["eddsa_point"]), name)
+            sd = (_tlv(0x02, b"\x03") + _tlv(0x31, b"") + _tlv(0x30, b"") + _tlv(0xA0, good + bad)
+                  + _tlv(0x31, _tlv(0x30, _tlv(0x02, b"\x01"))))
+            reply = _tlv(0x30, _tlv(0x30, _tlv(0x02, b"\x00"))
+                         + _tlv(0x30, _tlv(0x06, b"\x2a") + _tlv(0xA0, _tlv(0x30, sd))))
+            self.assertEqual(O.token_with_admitted_certificates(reply, at=AT)[1], ["eddsa_point"], name)
+        self.assertEqual(O.KEY_REASONS, ("weak_key", "not_read", "eddsa_point"))
 
     def test_the_day(self):
         """RSA has the days of registry.KEY_SIZES (ECCG ACM v3.0, EU DSS 6.5.2); a proof of existence before the day keeps

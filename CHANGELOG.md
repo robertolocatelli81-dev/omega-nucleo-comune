@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.9.0 (2026-12-22)
+
+- Security, rule 6 of "A check by openssl" in README.md: an Ed25519 or Ed448 key of a path must be a point of the
+  subgroup of order L. Up to 0.8.0 `path_key_problem`, `admitted_certificates` and `token_with_admitted_certificates`
+  judged an EdDSA key by its algorithm and length alone. Under the Ed25519 key 01||0^31 the signature 01||0^63 (R the
+  neutral point, S = 0) verifies on every message, and under the Ed448 key (1, 0), of order 4, R = (1, 0), S = 0 does
+  (RFC 8032 5.1.7 and 5.2.7 allow the cofactored equation). Measured on 2026-12-22 with OpenSSL 3.0.22 and
+  `cryptography` 50.0.1: a root whose key is set to such a point and a leaf "signed" so by one without the root's key
+  pass `openssl verify` at `-auth_level 1` and `2` and `verify_directly_issued_by`; a CRL "signed" so passes
+  `is_signature_valid`; cryptovalid-opencore 0.33.0 answered `verified` for an RFC 3161 token on such a chain, and read
+  such a CRL as the root's (NEMESIS, finding R3). Now:
+  - a key that RFC 8032 does not decode, of small order or of mixed order is the new reason `eddsa_point`
+    (`KEY_REASONS` is `("weak_key", "not_read", "eddsa_point")`), message "its Ed25519 key is refused (<the reason of
+    key_problem>)" or the same for Ed448. Not `weak_key`: no proof of existence keeps it. It holds on every day, for
+    every certificate of the path (the root or anchor included) and for the certificate of the issuer of a CRL, which a
+    work passes to `path_key_problem`. A work that filters with `admitted_certificates` does not run the second check
+    with `LOOSE` when a reason left out is `eddsa_point`: openssl takes the forged path, and the answer would be
+    `weak_key`.
+  - `nucleo/ed448_order.py`, new (rule "Ed448 keys"): `key_problem(pub)`, written from RFC 8032 5.2; no work of the
+    author had an Ed448 check. Ed25519 keys go through `ed25519_order.key_problem` (0.7.0, unchanged).
+  - Not added: a check of R in the signature of a certificate. Under a key of the subgroup OpenSSL 3.0.22 and
+    `cryptography` 50.0.1 refuse every small-order R (the 8 of Ed25519, the 4 of Ed448, with S = 0, S = 1 and a random
+    S: 72 checks, none taken).
+  - `nucleo_sync.py` copies twelve modules (`ed448_order.py` added to `MODULES`).
+  Tests: `PathKeys.test_eddsa_keys_off_the_subgroup` (25 refused keys: 14 of Ed25519, 11 of Ed448; points of small order,
+  three of Ed25519 and the four of Ed448, keys of mixed order, encodings RFC 8032 refuses; each with and without a version field, on three days, at each
+  of three places of a path, in a file of certificates and in a token; an Ed25519, an Ed448 and an ML-DSA key admitted as the control);
+  `Chains.test_rule_6_refuses_an_eddsa_anchor_anyone_signs_under` (certificates made by openssl, Ed25519 and Ed448: the
+  real chain passes, an altered signature and the forged signature under the real key are refused by openssl, the
+  forged root is `eddsa_point`; whether openssl alone takes the forged chain is written in the log); the Ed25519 and
+  Ed448 keys of `PathKeys.GOOD` are now points of the subgroup (they were 0x01 repeated, which is not);
+  tests/test_ed448_order.py (8: the base point and the keys of the eight test vectors of RFC 8032 7.4, computed from
+  their secret keys; the four points of small order found from the curve; keys of mixed order; encodings refused;
+  decoding against the curve equation; wrong lengths and types; with `cryptography`, OpenSSL takes R = (1, 0), S = 0 on
+  three messages under the key (1, 0), and 20 keys it makes are taken); tests/test_secrets.py counts the new module.
+  On 0.8.0 (10fe509) `test_eddsa_keys_off_the_subgroup` and `test_rule_6_refuses_an_eddsa_anchor_anyone_signs_under`
+  fail (the 25 keys are admitted there: `path_key_problem` answers None).
+  Mechanical mutants (an operator, a number, a string, `and`/`or`, `not`, `is`, None, each in turn) of the changed code
+  lines of nucleo/openssl.py (17) and of every code line of nucleo/ed448_order.py (159): 176 of 176 fail a test, 10 of
+  them by running past 30 s (a test that does not end). Earlier runs left seven alive that changed no answer (a None
+  read only as false, a floor division equal on p = 3 mod 4, a leading zero bit, a reduction of numbers already
+  reduced): those lines are written now so that no such mutant exists.
+
 ## 0.8.0 (2026-12-21)
 
 - Security, rule 6 of "A check by openssl" in README.md: every key of a path is admitted. Since 0.3.0 (commit 3018830,
