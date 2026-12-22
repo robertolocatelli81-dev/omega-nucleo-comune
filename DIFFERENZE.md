@@ -376,7 +376,14 @@ sotto 752, n primo (o pseudoprimo forte in base 2), n potenza, n oltre 8192 bit 
 `weak_key`, in ogni giorno. Un e pari era `weak_key` (regola dell'esponente dispari di TS 119 312 6.2.2.1): ora è
 `rsa_key`. **Scelte dichiarate:** Miller-Rabin con la sola base 2 al posto di basi casuali (l'errore cade solo dalla
 parte del rifiuto; un esponenziale modulare per chiave: 0,07–0,08 s a 3072 bit, 0,17–0,19 s a 4096, 1,3–1,5 s a 8192), tetto di 8192 bit contro il
-costo scelto da chi fa la chiave, risposta tenuta per 1024 chiavi. Il numero r stampato in SP 800-89 5.3.3 è il prodotto
+costo scelto da chi fa la chiave, risposta tenuta per 1024 moduli (mai per un modulo oltre 8192 bit né per un
+esponente), `RSA_WORK` = 8192 per chiamata (ogni chiave RSA conta il cubo dei suoi bit diviso 1024, per eccesso: 16
+chiavi da 8192 bit, 128 da 4096; un ottavo per i certificati di un token; la chiave RSA successiva è `not_read`; senza
+il tetto 200 certificati da 8192 bit costavano 288 s). Un INTEGER senza lo zero in testa è letto senza segno, come lo
+legge openssl, e le prove vengono prima. **Non giudicato:** le prove sono di plausibilità (SP 800-89: un avversario può
+costruire una chiave che le passa); un modulo 757 o 1009 volte un primo, un primo di 64 bit per un primo, o due primi
+di 1536 bit a meno di 1000 di distanza le passa, e openssl accetta la foglia firmata con l'esponente calcolato dai
+fattori (misurato il 22/12). Il numero r stampato in SP 800-89 5.3.3 è il prodotto
 dei primi dispari da 3 a 743 (131) e non a 751 come dice il testo: si seguono la prova e la nota («smaller than 752»,
 «from 3 to 751»). **Secondo giro:** con `LOOSE` solo quando ogni motivo lasciato fuori è `weak_key`; ogni altro motivo
 (`not_read`, `eddsa_point`, `rsa_key`) è la risposta.

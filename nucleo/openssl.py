@@ -236,6 +236,9 @@ _POINT = {"1.3.101.112": ("Ed25519", ed25519_order.key_problem), "1.3.101.113": 
 # 0.9.0: an RSA key anyone may sign under, or that is no RSA key: NIST SP 800-89 (November 2006) 5.3.3, tests 3 to 5,
 # and e = 1. OpenSSL 3.0.22 takes a leaf signed under a root whose modulus is a prime (measured 2026-12-22)
 RSA_MAX_BITS = 8192   # over it rsa_key: the time of the tests would be the key maker's to set (1.3 to 1.5 s at 8192)
+# the RSA keys one call tests: the sum of (bits / 1024, rounded up)^3, 512 for a key of 8192 bits, 64 for one of 4096;
+# over it not_read. 200 keys of 8192 bits in the certificates of one token took 288 s (measured 2026-12-22)
+RSA_WORK = 8192
 _ODD_PRIMES = [q for q in range(3, RSA_MAX_BITS // 9 + 1, 2) if all(q % f for f in range(3, math.isqrt(q) + 1, 2))]
 _UNDER_752 = math.prod(q for q in _ODD_PRIMES if q < 752)   # SP 800-89 5.3.3 f): the 132 odd primes from 3 to 751
 KEY_REASONS = ("weak_key", "not_read", "eddsa_point", "rsa_key")
@@ -244,7 +247,6 @@ ADMITTED = ("RSA of 3000 bits or more (1900 to 2999 bits before 2029-01-01), ECD
             "brainpoolP256r1/P384r1/P512r1, Ed25519, Ed448, ML-DSA, or SLH-DSA of 192 or 256 bits")
 
 
-@functools.lru_cache(maxsize=1024)   # the same anchors come back on every check
 def _rsa_problem(n: int, e: int) -> Optional[str]:
     """None when the RSA key (n, e) passes SP 800-89 5.3.3 tests 3 to 5 and e != 1; else why"""
     if n.bit_length() > RSA_MAX_BITS:
@@ -255,6 +257,12 @@ def _rsa_problem(n: int, e: int) -> Optional[str]:
         return "exponent_one"
     if n % 2 == 0:
         return "modulus_even"
+    return _modulus_problem(n)
+
+
+@functools.lru_cache(maxsize=1024)   # the same anchors come back on every check; n of RSA_MAX_BITS at most, never e
+def _modulus_problem(n: int) -> Optional[str]:
+    """SP 800-89 5.3.3 tests 4 and 5 for an odd n"""
     if math.gcd(n, _UNDER_752) != 1:
         return "modulus_small_factor"
     if n == 1:   # not composite; and n - 1 would have no last bit set
@@ -293,8 +301,8 @@ def _day(at: str) -> None:
     datetime.date.fromisoformat(at)   # ValueError for a day the calendar does not have
 
 
-def _key(der: bytes, at: str) -> Optional[Tuple[str, str]]:
-    """Rule 6 for one certificate (DER) on the day `at`: None, or (reason, what)."""
+def _key(der: bytes, at: str, work: Optional[List[int]] = None) -> Optional[Tuple[str, str]]:
+    """Rule 6 for one certificate (DER) on the day `at`: None, or (reason, what). `work`: what is left of RSA_WORK."""
     try:
         cert = _der_items(der)
         tbs = _der_items(cert[0][1]) if len(cert) == 1 and cert[0][0] == 0x30 else []
@@ -320,12 +328,16 @@ def _key(der: bytes, at: str) -> Optional[Tuple[str, str]]:
             ne = []
         if [t for t, _ in ne] != [0x02, 0x02] or not ne[0][1] or not ne[1][1]:
             return NOT_READ
-        if (ne[0][1][0] | ne[1][1][0]) & 0x80:
-            return weak   # a negative INTEGER
-        n, e = int.from_bytes(ne[0][1], "big"), int.from_bytes(ne[1][1], "big")
-        why = _rsa_problem(n, e)   # first: on every day, whatever the parameters
+        n, e = int.from_bytes(ne[0][1], "big"), int.from_bytes(ne[1][1], "big")   # without a sign, as openssl reads them
+        if work is not None and n.bit_length() <= RSA_MAX_BITS:
+            work[0] -= (-(-n.bit_length() // 1024)) ** 3
+            if work[0] < 0:
+                return NOT_READ   # more RSA keys than one call tests
+        why = _rsa_problem(n, e)   # first: on every day, whatever the parameters and the sign
         if why:
             return ("rsa_key", "its %s key is refused (%s)" % (family, why))
+        if (ne[0][1][0] | ne[1][1][0]) & 0x80:
+            return weak   # a negative INTEGER
         if params != need if need else len(params) > 1 or params and params[0][0] != 0x30:
             return weak   # rsaEncryption: NULL; RSASSA-PSS: none, or RSASSA-PSS-params (RFC 4055 3.1)
         until = key_size_until(family, n.bit_length())
@@ -358,10 +370,11 @@ def path_key_problem(certs: Sequence[bytes], *, at: str) -> Optional[Tuple[str, 
     "YYYY-MM-DD", is the day the keys are judged on: the day of the check, or the day of a proof of existence (the time
     of the next link of an omega-renewal/1 chain)."""
     _day(at)
+    work = [RSA_WORK]
     for i, c in enumerate(certs):
         if not isinstance(c, (bytes, bytearray)):
             raise TypeError("certs is a sequence of DER bytes")
-        bad = _key(bytes(c), at)
+        bad = _key(bytes(c), at, work)
         if bad:
             return bad[0], "certificate %d of the path: %s" % (i, bad[1])
     return None
@@ -373,7 +386,7 @@ def admitted_certificates(pem: bytes, *, at: str) -> Tuple[bytes, List[str]]:
     rule 4)."""
     _day(at)
     blocks = _certificates(pem)
-    kept, out = [], []
+    kept, out, work = [], [], [RSA_WORK]
     if not blocks:
         return b"", ["not a file of certificates alone"]
     for b in blocks:
@@ -382,7 +395,7 @@ def admitted_certificates(pem: bytes, *, at: str) -> Tuple[bytes, List[str]]:
                                    validate=True)
         except (binascii.Error, ValueError):   # a character outside base64: openssl does not read the block either
             der = b""
-        bad = _key(der, at)
+        bad = _key(der, at, work)
         if bad:
             out.append(bad[0])
         else:
@@ -416,12 +429,13 @@ def token_with_admitted_certificates(reply: bytes, *, at: str) -> Optional[Tuple
         if len(sd) < 4:
             return None
         out: List[str] = []
+        work = [RSA_WORK // 8]   # these certificates are under no signature: anyone adds some
         for i, (tag, val) in enumerate(sd):
             if tag != 0xA0:
                 continue
             kept = []
             for t, c in _der_items(val):
-                bad = _key(_tlv(t, c), at) if t == 0x30 else ("not_read", "")   # other CertificateChoices: no X.509 key
+                bad = _key(_tlv(t, c), at, work) if t == 0x30 else ("not_read", "")   # other CertificateChoices: no key
                 if bad:
                     out.append(bad[0])
                 else:

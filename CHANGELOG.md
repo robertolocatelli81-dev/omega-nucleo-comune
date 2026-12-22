@@ -44,7 +44,20 @@
     refused too. The decimal r printed in SP 800-89 5.3.3 is the product of the odd primes from 3 to 743 (131), not to
     751 as its text says (751 does not divide it): the 132 primes under 752 are used. Rule 6 in README.md gives the
     sources (SP 800-89, FIPS 186-5, SP 800-56B Rev. 2 6.4.2.2) and how each test is made. The odd exponent of rule 6
-    (TS 119 312 6.2.2.1) is now this test: an even e is `rsa_key`, no longer `weak_key`.
+    (TS 119 312 6.2.2.1) is now this test: an even e is `rsa_key`, no longer `weak_key`. The tests are plausibility
+    tests: SP 800-89 says an adversary can construct a key that passes them. A root whose modulus is 757 or 1009 times a
+    prime, a prime of 64 bits times a prime, or two primes of 1536 bits less than 1000 apart passes them, and a leaf
+    signed with the exponent computed from the factors passes `openssl verify` at levels 1, 2 and 3 (measured on
+    2026-12-22): not judged here.
+  - Review of d221463 (2026-12-22). An INTEGER of an RSA key written without its leading zero octet is read without a
+    sign, as openssl reads it, and the tests come first: a root with a prime modulus written so passed `openssl verify`
+    and was `weak_key`, it is `rsa_key`. The answers are kept by modulus, of 8192 bits at most: kept by (n, e), 40 moduli
+    of 4 MB each stayed in memory (171 MB), and so did 40 exponents. `RSA_WORK` = 8192: one call of `path_key_problem`
+    or `admitted_certificates` tests RSA keys up to it, a key counting the cube of its bits over 1024, rounded up (16
+    keys of 8192 bits, 128 of 4096, 1024 of 2048); `token_with_admitted_certificates` an eighth; the RSA key after that
+    is `not_read`. Without it 200 certificates with different keys of 8192 bits, in tokens of 50, 50 and 100, took
+    288 s (Python 3.11); the 200 in one token take 2.6 s with it. The file of the 148 roots of Debian ca-certificates
+    20250419 counts 4488 and takes 12.8 s the first time in a process.
   - `nucleo_sync.py` copies twelve modules (`ed448_order.py` added to `MODULES`).
   - `SOURCES.json` pins the PDFs of NIST SP 800-89 and FIPS 186-5 (sha256 of 2026-12-22): the weekly check says when
     they move.
@@ -58,7 +71,9 @@
   `PathKeys.test_rsa_keys_anyone_signs_under` (23 refused keys: primes, powers, small factors, even moduli, e = 1, even
   e, over 8192 bits; each as `rsaEncryption` and `id-RSASSA-PSS`, with and without parameters and a version field, on
   three days, at each of three places of a path, in a file of certificates and in a token; the bounds on their
-  admitted side: 757 times, 8192 bits, e = 2^16 + 1); `PathKeys.test_rsa_moduli_generated` (every odd n within 20000 of
+  admitted side: 757 times, 8192 bits, e = 2^16 + 1); `PathKeys.test_rsa_sign_cache_and_work` (INTEGERs without their zero octet; what is kept; the bound of work on
+  its two sides for keys of 1024 to 8192 bits, in a path, a file and a token; on d221463 it fails);
+  `PathKeys.test_rsa_moduli_generated` (every odd n within 20000 of
   757^2 against trial division; random primes of 256, 512 and 1024 bits from a Miller-Rabin of the test file with 24
   random bases, their products, powers and multiples by 3, 5, 743, 751 and 757; the product of the 132 primes);
   `Chains.test_rule_6_refuses_an_rsa_anchor_anyone_signs_under` (keys of 2048, 3072 and 4096 bits made by openssl are
@@ -87,6 +102,18 @@
   3 are on values an earlier test has already refused (e = 2^16, e = 2^256, a second parameter). Two rewritten after
   the first run: the guard `n < 757 * 757` (a prime under it went to Miller-Rabin with the same answer) is `n == 1`, and
   the tests have Fermat pseudoprimes to 2 that Miller-Rabin finds composite and strong pseudoprimes to 2 not to 3.
+  After the review of d221463 (2026-12-22, another mechanical set on the lines of the RSA rule as they are now, the
+  bound of work and the sign included; `PathKeys` and the RSA test of `Chains`): 275 mutants, 254 fail a test; the 21
+  alive change no answer: 4 give the same list of primes, 2 let 752 under the bound, 4 add squarings to Miller-Rabin,
+  4 try more exponents c or start Newton's steps higher, 2 are on e = 2^16 and e = 2^256 (even: refused before), 5 put
+  the index -1 for 0 in a list of one element. Seven of them (the four on Miller-Rabin, `// 8` for `// 9`, `continue`
+  for `break`, Newton's start doubled) gave the answers of the code on every odd n under 300000 and on 1458 larger
+  numbers, where two mutants known to differ did. `tests/timed.py` (new) runs unittest with a time for each test, and
+  the CI's steps "Tests" (300 s a test, 10 minutes the step) and "The chains on OpenSSL 3" (120 s, 6 minutes) use it:
+  the job on macos-26-intel with Python 3.14 was stopped twice by the 20 minutes of the job (run 51069293383; once in
+  each of the two steps, which take 239 s and, on 0.8.0, 49 s there) and left no log; the cause is not known. Here
+  the whole suite takes 136 s on Python 3.14.8 and its slowest test 32 s; a test of 30 s under a time of 2 s stops
+  the run with exit 1 and the place it was in (Python 3.9 and 3.14).
 
 ## 0.8.0 (2026-12-21)
 

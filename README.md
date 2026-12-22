@@ -11,7 +11,7 @@ Version 0.9.0. Standard library only (PyNaCl 1.6.2 or later, when installed, mak
 | `nucleo/programs.py` | `which_absolute(name)`: a program of an absolute PATH folder (on Windows one that names its drive), never the current folder; `run_program(argv, env=, timeout=)`: no shell (on Windows a `.bat` or `.cmd` file is refused: the system would run it through `cmd.exe`), the environment given and nothing else, stdin empty |
 | `nucleo/files.py` | `create_exclusive`, `create_private`, `private_tmpdir`: a random name, `O_CREAT\|O_EXCL\|O_NOFOLLOW`, at most 64 tries and only on a name already taken; on Windows the access list of the owner alone, and a name the system reserves is refused; `read_regular(path, limit)` (0.7.0): the bytes of a regular file of at most `limit` bytes, a FIFO, a device or a folder refused without blocking, a file whose size or modification time changes while read refused (`ReadRefused`) |
 | `nucleo/jsonio.py` | `json_loads_strict(s, max_depth=512)`: the loader for data from outside, under the rule "Strict JSON" below; `json_loads_bounded(s, max_depth=512)`: nesting refused by a linear scan before the parser, the same bound on every Python, every encoding json.loads reads and wherever the caller stands in its stack (no other rule: duplicates, NaN, a BOM in bytes pass as in json.loads) |
-| `nucleo/openssl.py` | `run_openssl(args, env=, timeout=)`: openssl's answer, or `NotRun`; `anchors_above(...)`; `CHAIN`: the options of a chain check (`LOOSE`, 0.8.0: rule 2 alone, for certificates rule 6 has judged); `weak_token_signature(reply, at=)`, `SIGNER_DIGESTS` (0.5.0; `at` and the day of the digests of 224 bits, 0.8.0); `path_key_problem(certs, at=)`, `admitted_certificates(pem, at=)`, `token_with_admitted_certificates(reply, at=)`, `KEY_REASONS`, `ADMITTED` (0.8.0; the reasons `eddsa_point` and `rsa_key`, and `RSA_MAX_BITS`, 0.9.0). Rule "A check by openssl" below |
+| `nucleo/openssl.py` | `run_openssl(args, env=, timeout=)`: openssl's answer, or `NotRun`; `anchors_above(...)`; `CHAIN`: the options of a chain check (`LOOSE`, 0.8.0: rule 2 alone, for certificates rule 6 has judged); `weak_token_signature(reply, at=)`, `SIGNER_DIGESTS` (0.5.0; `at` and the day of the digests of 224 bits, 0.8.0); `path_key_problem(certs, at=)`, `admitted_certificates(pem, at=)`, `token_with_admitted_certificates(reply, at=)`, `KEY_REASONS`, `ADMITTED` (0.8.0; the reasons `eddsa_point` and `rsa_key`, `RSA_MAX_BITS` and `RSA_WORK`, 0.9.0). Rule "A check by openssl" below |
 | `nucleo/mldsa.py` | `mldsa_private_class(level)`: the private key class of `cryptography` for ML-DSA-44, -65 or -87 when the ALGORITHM is there, else None: the module `mldsa` can be there without it (the Linux wheel of 47.0.0) |
 | `nucleo/isolation.py` | `run_isolation_test(argv_a, argv_b, env=, rounds=2000, wrapper_a=, wrapper_b=)`, `play(ask_a, ask_b)`, `chsh_statistic(records)`: do two parties pass information while they answer? Rule "Isolation by CHSH" below |
 | `nucleo/registry.py` | `DEFAULT` (`omega-registry/1`), `Registry.signature_status(name, year)`, `allowed_until(name)`, `hash_function(name)`, `time_source_role(kind)`, `extended(version, ...)` (0.6.0): the closed, versioned lists of signature algorithms, hash functions and sources of time; `KEY_SIZES`, `key_size_until(family, bits)` (0.8.0): the days of the RSA keys of a certificate path and of the digests of a token's signature. Rule "Algorithms and sources of time" below |
@@ -376,13 +376,21 @@ it after reading), floats as Python floats.
      186-5). Otherwise the reason is `rsa_key` (0.9.0), message "its RSA key is refused (<why>)" (or RSA-PSS), why one
      of `modulus_too_large`, `exponent_even`, `exponent_one`, `modulus_even`, `modulus_small_factor`,
      `modulus_not_composite`, `modulus_power`, checked in this order. Not `weak_key`: no proof of existence keeps it.
-     Under a prime modulus, a prime power or a modulus with a small factor anyone computes the private exponent, and
+     Under a prime modulus, a power of a prime or a small prime times a prime anyone computes the private exponent, and
      under e = 1 the signature is the padded digest: roots made so (3072 bits: a prime, the square of a prime of 1536
      bits, 3 times a prime; e = 1 on a real modulus) and a leaf signed with the exponent so computed pass `openssl
      verify` at `-auth_level` 1, 2 and 3 (OpenSSL 3.0.22), and but for e = 1 `verify_directly_issued_by` of
      `cryptography` 50.0.1 (measured on 2026-12-22; `tests/test_openssl.py`,
      `test_rule_6_refuses_an_rsa_anchor_anyone_signs_under`, writes in its log whether openssl takes each); with 2 times
-     a prime both refuse the leaf. FIPS 186-5
+     a prime both refuse the leaf. These are plausibility tests, not a validation of the key: SP 800-89 5.3.3 says that
+     an adversary can construct a key that passes them, and gives no full validation of an RSA public key. Measured on
+     2026-12-22: a root of 3072 bits whose modulus is 757 or 1009 times a prime, a prime of 64 bits times a prime, or
+     two primes of 1536 bits less than 1000 apart (factored by trial division or by Fermat's method) passes the tests
+     here, and a leaf signed with the exponent so computed passes `openssl verify` at levels 1, 2 and 3 and
+     `verify_directly_issued_by`: a factor over 751 and factors near each other are not judged here. An INTEGER of the
+     key written without its leading zero octet is read without a sign, as openssl reads it (a root with a prime
+     modulus written so passes `openssl verify`), and the tests come first: it is `rsa_key` when it fails them, and
+     `weak_key`, as before, when it passes. FIPS 186-5
      (February 2023, in force; its page names errata to come, planning note of 2026-12-18) sends a verifier to SP 800-89
      for the validity of a public key (sections 3.3 and 5.2, item 8) and gives e odd, 2^16 < e < 2^256 (Appendix
      A.1.1, criterion 1(b)); NIST SP 800-56B Rev. 2 (March 2019, reaffirmed on 2026-01-06), section 6.4.2.2, takes the
@@ -400,7 +408,17 @@ it after reading), floats as Python floats.
      exponentiation: with the test of powers 0.023 to 0.025 s at 2048 bits, 0.074 to 0.081 s at 3072, 0.17 to 0.19 s
      at 4096 and 1.3 to 1.5 s at 8192 in Python 3.9, 3.11 and 3.13 on one machine (measured on 2026-12-22), and the
      size would be set by the maker of the key; of the 148 roots of the system's store here (Debian ca-certificates
-     20250419) the 106 with an RSA key have 2048 or 4096 bits. The answer for each (n, e) is kept for the next 1024 keys.
+     20250419) the 106 with an RSA key have 2048 or 4096 bits. The answer for each modulus is kept for the next 1024
+     moduli (a modulus over 8192 bits and an exponent are never kept: 40 moduli of 4 MB each stayed in memory, 171 MB,
+     when the answer was kept for each (n, e)). One call of `path_key_problem` or `admitted_certificates` tests RSA keys
+     up to `RSA_WORK` = 8192, a key counting the cube of its bits over 1024, rounded up: 16 keys of 8192 bits, 128 of
+     4096, 1024 of 2048, each time it comes; `token_with_admitted_certificates` an eighth of it, since the certificates
+     of a token are under no signature and anyone adds some. The RSA key after that is `not_read`. Measured on
+     2026-12-22 (Python 3.11): 200 certificates with different keys of 8192 bits, in tokens of 50, 50 and 100, took 288 s
+     without this bound; the 200 in one token take 2.6 s with it (198 `not_read`), and in one file 19.4 s (two of the 16
+     tested were kept from the token); the file of the 148 roots
+     above counts 4488 and takes 12.8 s the first time in a process. A work that gives `path_key_problem` one
+     certificate at a time has no bound of its own from this.
    A key outside the list on that day is `weak_key`: under ETSI EN 319 102-1 V1.4.1 (2024-06), clause 5.2.8.4.1 (and
    Table 5 of clause 5.1.3), the answer is INDETERMINATE, CRYPTO_CONSTRAINTS_FAILURE_NO_POE, not "not valid"; with a
    proof of existence from before the day the key stopped being reliable the validation passes (NOTE 2 there). A key

@@ -56,12 +56,16 @@ jobs:
       - name: The privileges the tests run with (Windows)
         if: runner.os == 'Windows'
         run: whoami /priv
+      # a time for the step, under the job's: a step stopped by its own time keeps its log, with -v the test it stopped in
+      # (the job stopped by its 20 minutes on macos-26-intel, run 51069293383, left no log to read)
       - name: Tests
+        timeout-minutes: 10
         env:
           NUCLEO_RFC8785: ${{ runner.temp }}/rfc8785.txt
-        run: python -m unittest discover -s tests -v
+        run: python tests/timed.py 300 discover -s tests -v   # 300 s for one test: the slowest takes 32 s here
       # the step above takes the openssl of the runner (1.1.1 on macos-15 on ARM64), and skips the chains below OpenSSL 3
       - name: The chains on OpenSSL 3 (a skip is a failure here)
+        timeout-minutes: 6
         shell: bash
         env:
           NUCLEO_REQUIRE_OPENSSL3: "1"
@@ -73,7 +77,7 @@ jobs:
             export PATH="$(brew --prefix openssl@3)/bin:$PATH"
           fi
           openssl version
-          python tests/test_openssl.py -v Chains
+          python tests/timed.py 120 discover -s tests -p test_openssl.py -k Chains -v   # the slowest: 7 s here
       # Ubuntu 24.04 lets only programs with an AppArmor profile make a user namespace: bwrap needs the sysctl off
       - name: The isolation test with a real sandbox, bwrap (Linux; a skip is a failure here)
         if: runner.os == 'Linux'

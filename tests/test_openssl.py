@@ -933,9 +933,9 @@ class PathKeys(unittest.TestCase):
             "RSA-PSS with two": _spki("1.2.840.113549.1.1.10", _rsa_key(2048), _tlv(0x30, b"") * 2),
             "RSA-PSS 1024": _spki("1.2.840.113549.1.1.10", _rsa_key(1024)),
             "RSA-PSS 1899": _spki("1.2.840.113549.1.1.10", _rsa_key(1899)),
-            "RSA negative exponent": _spki("1.2.840.113549.1.1.1", _tlv(0x30, _int((1 << 2047) | 1)
+            "RSA negative exponent": _spki("1.2.840.113549.1.1.1", _tlv(0x30, _int(_rsa_n(2048))
                                                                        + _tlv(0x02, b"\x81\x00\x01")), NULL),
-            "RSA negative modulus": _spki("1.2.840.113549.1.1.1", _tlv(0x30, _tlv(0x02, b"\x80" + b"\x01" * 300)
+            "RSA negative modulus": _spki("1.2.840.113549.1.1.1", _tlv(0x30, _tlv(0x02, _rsa_n(2048).to_bytes(256, "big"))
                                                                       + _int(65537)), NULL),
             "secp256k1": _ec("1.3.132.0.10", 32), "P-224": _ec("1.3.132.0.33", 28),
             "FRP256v1": _ec("1.2.250.1.223.101.256.1", 32), "brainpoolP256t1": _ec("1.3.36.3.3.2.8.1.1.8", 32),
@@ -1080,6 +1080,60 @@ class PathKeys(unittest.TestCase):
             self.assertEqual(got and got[0], want, (n.bit_length(), e))
         self.assertEqual(_rsa_n(8192).bit_length(), 8192)
         self.assertEqual(O.RSA_MAX_BITS, 8192)
+
+    def test_rsa_sign_cache_and_work(self):
+        """0.9.0 (review of d221463): an INTEGER written without its leading zero octet is read without a sign, as
+        openssl reads it, and judged first by the tests (a root with a prime modulus written so passes `openssl verify`,
+        OpenSSL 3.0.22); the answers kept are for moduli of RSA_MAX_BITS at most, never for an exponent; one call tests
+        RSA keys up to RSA_WORK, an eighth of it for the certificates of a token, and the next is not_read"""
+        n = 3 * ((1 << 3070) + 1)
+        self.assertEqual((n.bit_length(), n % 2), (3072, 1))
+        for name, key, want in (
+                ("a multiple of 3 without its zero octet", _tlv(0x02, n.to_bytes(384, "big")) + _int(65537), "rsa_key"),
+                ("the same, e without its zero octet", _tlv(0x02, n.to_bytes(384, "big")) + _tlv(0x02, b"\x81\x00\x01"),
+                 "rsa_key"),
+                ("e even without its zero octet", _int(_rsa_n(3072)) + _tlv(0x02, b"\x81\x00\x00"), "rsa_key"),
+                ("a modulus that passes, without its zero octet", _tlv(0x02, _rsa_n(3072).to_bytes(384, "big"))
+                 + _int(65537), "weak_key")):
+            got = O.path_key_problem([_cert_der(_spki("1.2.840.113549.1.1.1", _tlv(0x30, key), NULL))], at=AT)
+            self.assertEqual(got and got[0], want, name)
+        O._modulus_problem.cache_clear()
+        self.assertEqual(O._rsa_problem((1 << 80000) | 1, 65537), "modulus_too_large")
+        self.assertEqual(O._rsa_problem(_rsa_n(2048), 1 << 80000), "exponent_even")
+        self.assertEqual(O._modulus_problem.cache_info().currsize, 0)   # neither is kept
+        self.assertIsNone(O._rsa_problem(_rsa_n(2048), 65537))
+        self.assertIsNone(O._rsa_problem(_rsa_n(2048), (1 << 80000) | 1))
+        info = O._modulus_problem.cache_info()
+        self.assertEqual((info.misses, info.hits, info.currsize, info.maxsize), (1, 1, 1, 1024))   # by n alone
+        self.assertEqual(O.RSA_WORK, 8192)
+
+        def cert(bits):
+            return _cert_der(_spki("1.2.840.113549.1.1.1", _rsa_key(bits), NULL))
+
+        def reply(certs):
+            sd = (_tlv(0x02, b"\x03") + _tlv(0x31, b"") + _tlv(0x30, b"") + _tlv(0xA0, b"".join(certs))
+                  + _tlv(0x31, _tlv(0x30, _tlv(0x02, b"\x01"))))
+            return _tlv(0x30, _tlv(0x30, _tlv(0x02, b"\x00")) + _tlv(0x30, _tlv(0x06, b"\x2a") + _tlv(0xA0, _tlv(0x30, sd))))
+        other = _cert_der(self.GOOD["Ed25519"])
+        for bits, most in ((8192, 16), (4096, 128), (3072, 303), (2048, 1024), (1025, 1024), (1024, 8192)):
+            c = cert(bits)
+            day = "2010-01-01" if bits < 1900 else AT   # a day the size is admitted on
+            self.assertIsNone(O.path_key_problem([c] * most + [other], at=day), bits)
+            self.assertEqual(O.path_key_problem([c] * most + [other, c], at=day),
+                             ("not_read", "certificate %d of the path: its key is not read" % (most + 1)), bits)
+            pem = b"-----BEGIN CERTIFICATE-----\n" + base64.b64encode(c) + b"\n-----END CERTIFICATE-----\n"
+            self.assertEqual(O.admitted_certificates(pem * most, at=day)[1], [], bits)
+            kept, out = O.admitted_certificates(pem * (most + 2), at=day)
+            self.assertEqual((kept.count(b"BEGIN"), out), (most, ["not_read"] * 2), bits)
+            token = most // 8
+            self.assertEqual(O.token_with_admitted_certificates(reply([c] * token), at=day)[1], [], bits)
+            self.assertEqual(O.token_with_admitted_certificates(reply([c] * token + [other, c]), at=day)[1], ["not_read"],
+                             bits)
+        # a key over RSA_MAX_BITS, an even one and keys that are no RSA keys take nothing of the work
+        big = _cert_der(_spki("1.2.840.113549.1.1.1", _rsa_key(0, 65537, _rsa_n(8193)), NULL))
+        self.assertEqual(O.admitted_certificates(
+            b"".join(b"-----BEGIN CERTIFICATE-----\n" + base64.b64encode(x) + b"\n-----END CERTIFICATE-----\n"
+                     for x in [big] * 40 + [other] * 40 + [cert(8192)] * 16), at=AT)[1], ["rsa_key"] * 40)
 
     def test_rsa_moduli_generated(self):
         """the tests of SP 800-89 5.3.3 against an oracle written here: every odd n of a range by trial division, and
