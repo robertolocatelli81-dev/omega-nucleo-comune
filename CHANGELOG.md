@@ -9,30 +9,66 @@
   (RFC 8032 5.1.7 and 5.2.7 allow the cofactored equation). Measured on 2026-12-22 with OpenSSL 3.0.22 and
   `cryptography` 50.0.1: a root whose key is set to such a point and a leaf "signed" so by one without the root's key
   pass `openssl verify` at `-auth_level 1` and `2` and `verify_directly_issued_by`; a CRL "signed" so passes
-  `is_signature_valid`; cryptovalid-opencore 0.33.0 answered `verified` for an RFC 3161 token on such a chain, and read
-  such a CRL as the root's (NEMESIS, finding R3). Now:
-  - a key that RFC 8032 does not decode, of small order or of mixed order is the new reason `eddsa_point`
-    (`KEY_REASONS` is `("weak_key", "not_read", "eddsa_point")`), message "its Ed25519 key is refused (<the reason of
+  `is_signature_valid`; cryptovalid-opencore 0.32.0 answered `verified` for an RFC 3161 token on such a chain, and read
+  such a CRL as the root's (found by the NEMESIS review of 2026-12-22). Now:
+  - a key of 32 (Ed25519) or 57 (Ed448) octets that RFC 8032 does not decode, of small order or of mixed order is the
+    new reason `eddsa_point`; a key of another length stays `weak_key`
+    (`KEY_REASONS` is `("weak_key", "not_read", "eddsa_point", "rsa_key")`), message "its Ed25519 key is refused (<the reason of
     key_problem>)" or the same for Ed448. Not `weak_key`: no proof of existence keeps it. It holds on every day, for
     every certificate of the path (the root or anchor included) and for the certificate of the issuer of a CRL, which a
-    work passes to `path_key_problem`. A work that filters with `admitted_certificates` does not run the second check
-    with `LOOSE` when a reason left out is `eddsa_point`: openssl takes the forged path, and the answer would be
-    `weak_key`.
+    work passes to `path_key_problem`.
+  - The second run (rule 6): a work that filters with `admitted_certificates` and `token_with_admitted_certificates`
+    runs the check again with `LOOSE` only when every reason left out is `weak_key`; any other reason (`not_read`,
+    `eddsa_point`, `rsa_key`, and one a later version adds) is the answer. Up to 0.8.0 the second run followed every
+    refusal: openssl takes the forged paths, and the answer would have been `weak_key`, a key a proof of existence keeps;
+    and openssl reads certificates this reader does not (the forged Ed25519 root with its outer length not in the
+    shortest form passes `openssl verify` and is `not_read` here).
   - `nucleo/ed448_order.py`, new (rule "Ed448 keys"): `key_problem(pub)`, written from RFC 8032 5.2; no work of the
-    author had an Ed448 check. Ed25519 keys go through `ed25519_order.key_problem` (0.7.0, unchanged).
-  - Not added: a check of R in the signature of a certificate. Under a key of the subgroup OpenSSL 3.0.22 and
-    `cryptography` 50.0.1 refuse every small-order R (the 8 of Ed25519, the 4 of Ed448, with S = 0, S = 1 and a random
-    S: 72 checks, none taken).
+    author had an Ed448 check. Ed25519 keys go through `ed25519_order.key_problem` (of 0.7.0, as 0.8.0 left it).
+  - Not added: a check of R in the signature of a certificate. Under a key of the subgroup one without the private key does not make an R of small order verify: OpenSSL 3.0.22
+    and `cryptography` 50.0.1 took none of the 8 of Ed25519 and the 4 of Ed448 with S = 0, S = 1 and a random S (72
+    checks). The holder of the key does, with S = k*s (R the neutral point for Ed25519, R = (1, 0) or (-1, 0) for
+    Ed448: taken by both, measured on 2026-12-22), and signs what it wants anyway; that signature gives its secret
+    scalar to every reader (s = S/k mod L).
+  - an RSA key (`rsaEncryption`, `id-RSASSA-PSS`) of a path is the new reason `rsa_key` when it fails the plausibility
+    tests of NIST SP 800-89 (November 2006, in force; PDF sha256 5fe82a3a…3810) section 5.3.3, tests 3 to 5 (n and e
+    odd, n composite and not a power, no factor of n under 752), when e = 1, or when n has more than 8192 bits
+    (`RSA_MAX_BITS`: the test of compositeness takes one modular exponentiation, 1.3 to 1.5 s at 8192 bits, 0.074 to 0.081 s at 3072), on every day
+    and before its parameters and size are judged; message "its RSA key is refused (<why>)" (or RSA-PSS). Up to 0.8.0
+    such a key was admitted at an admitted size (else, and for e = 1 or an even e, `weak_key`). Measured on 2026-12-22
+    with OpenSSL 3.0.22 and `cryptography` 50.0.1: a root whose modulus is a prime (of 3072 bits made by `openssl
+    prime`, or 2^3217 - 1), the square of a prime of 1536 bits or 3 times a prime, or whose e is 1, and a leaf signed
+    with the private exponent anyone computes from it, pass `openssl verify` at `-auth_level` 1, 2 and 3, and but for
+    e = 1 `verify_directly_issued_by`; with 2 times a prime both refuse the leaf. Compositeness is
+    Miller-Rabin (FIPS 186-5 B.3.1) with the base 2: every prime is refused; a strong pseudoprime to the base 2 is
+    refused too. The decimal r printed in SP 800-89 5.3.3 is the product of the odd primes from 3 to 743 (131), not to
+    751 as its text says (751 does not divide it): the 132 primes under 752 are used. Rule 6 in README.md gives the
+    sources (SP 800-89, FIPS 186-5, SP 800-56B Rev. 2 6.4.2.2) and how each test is made. The odd exponent of rule 6
+    (TS 119 312 6.2.2.1) is now this test: an even e is `rsa_key`, no longer `weak_key`.
   - `nucleo_sync.py` copies twelve modules (`ed448_order.py` added to `MODULES`).
+  - `SOURCES.json` pins the PDFs of NIST SP 800-89 and FIPS 186-5 (sha256 of 2026-12-22): the weekly check says when
+    they move.
   Tests: `PathKeys.test_eddsa_keys_off_the_subgroup` (25 refused keys: 14 of Ed25519, 11 of Ed448; points of small order,
   three of Ed25519 and the four of Ed448, keys of mixed order, encodings RFC 8032 refuses; each with and without a version field, on three days, at each
   of three places of a path, in a file of certificates and in a token; an Ed25519, an Ed448 and an ML-DSA key admitted as the control);
   `Chains.test_rule_6_refuses_an_eddsa_anchor_anyone_signs_under` (certificates made by openssl, Ed25519 and Ed448: the
   real chain passes, an altered signature and the forged signature under the real key are refused by openssl, the
-  forged root is `eddsa_point`; whether openssl alone takes the forged chain is written in the log); the Ed25519 and
+  forged root is `eddsa_point`, and `not_read` with its outer length not in the shortest form; whether openssl alone
+  takes each forged chain is written in the log); `PathKeys.WEAK` has four raw keys one octet longer than their size;
+  `PathKeys.test_rsa_keys_anyone_signs_under` (23 refused keys: primes, powers, small factors, even moduli, e = 1, even
+  e, over 8192 bits; each as `rsaEncryption` and `id-RSASSA-PSS`, with and without parameters and a version field, on
+  three days, at each of three places of a path, in a file of certificates and in a token; the bounds on their
+  admitted side: 757 times, 8192 bits, e = 2^16 + 1); `PathKeys.test_rsa_moduli_generated` (every odd n within 20000 of
+  757^2 against trial division; random primes of 256, 512 and 1024 bits from a Miller-Rabin of the test file with 24
+  random bases, their products, powers and multiples by 3, 5, 743, 751 and 757; the product of the 132 primes);
+  `Chains.test_rule_6_refuses_an_rsa_anchor_anyone_signs_under` (keys of 2048, 3072 and 4096 bits made by openssl are
+  admitted; a root of 3072 bits made by openssl, its key put to the moduli and the e above, a leaf signed with the
+  computed exponent: `rsa_key`; whether openssl alone takes each is written in the log); the RSA moduli of
+  `PathKeys.GOOD` and `WEAK` are now 757 times a number without a factor under 757 (they were 2^(bits - 1) + 1, which
+  for 2048 bits is a multiple of 3); "RSA e even" and "RSA e = 2^16" moved from `WEAK` to the refused keys; the Ed25519 and
   Ed448 keys of `PathKeys.GOOD` are now points of the subgroup (they were 0x01 repeated, which is not);
-  tests/test_ed448_order.py (8: the base point and the keys of the eight test vectors of RFC 8032 7.4, computed from
-  their secret keys; the four points of small order found from the curve; keys of mixed order; encodings refused;
+  tests/test_ed448_order.py (8: the base point and the eight public keys of the nine test vectors of RFC 8032 7.4 (two
+  share a key), computed from their secret keys; the four points of small order found from the curve; keys of mixed order; encodings refused;
   decoding against the curve equation; wrong lengths and types; with `cryptography`, OpenSSL takes R = (1, 0), S = 0 on
   three messages under the key (1, 0), and 20 keys it makes are taken); tests/test_secrets.py counts the new module.
   On 0.8.0 (10fe509) `test_eddsa_keys_off_the_subgroup` and `test_rule_6_refuses_an_eddsa_anchor_anyone_signs_under`
@@ -41,7 +77,16 @@
   lines of nucleo/openssl.py (17) and of every code line of nucleo/ed448_order.py (159): 176 of 176 fail a test, 10 of
   them by running past 30 s (a test that does not end). Earlier runs left seven alive that changed no answer (a None
   read only as false, a floor division equal on p = 3 mod 4, a leading zero bit, a reduction of numbers already
-  reduced): those lines are written now so that no such mutant exists.
+  reduced): those lines are written now so that no such mutant exists. A second set (a condition put to true or false,
+  a name for another of its line, other operators, a statement taken away; 2026-12-22) left alive in nucleo/openssl.py
+  one that a test did not see, a raw key longer than its size read as admitted (`!=` as `<`): the four keys of
+  `PathKeys.WEAK` above fail it now. The RSA rule, the same mechanical set on its new lines of nucleo/openssl.py
+  (2026-12-22): 181 mutants, 162 fail a test; the 19 alive change no answer: 4 give the same list of primes (the test
+  compares the whole list), 2 let 752 under the bound (even: not in the list), 2 the size of the cache, 4 add squarings to
+  Miller-Rabin (a^(2^j (n - 1)) = -1 mod n has no odd solution n), 4 try more exponents c or start Newton's steps higher,
+  3 are on values an earlier test has already refused (e = 2^16, e = 2^256, a second parameter). Two rewritten after
+  the first run: the guard `n < 757 * 757` (a prime under it went to Miller-Rabin with the same answer) is `n == 1`, and
+  the tests have Fermat pseudoprimes to 2 that Miller-Rabin finds composite and strong pseudoprimes to 2 not to 3.
 
 ## 0.8.0 (2026-12-21)
 

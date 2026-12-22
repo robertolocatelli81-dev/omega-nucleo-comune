@@ -349,7 +349,7 @@ Origine: rilievo R3 di NEMESIS su cryptovalid-opencore (22/12): con una CA fissa
 TSA «firmata» 01‖0^63 da chi non ha la chiave della CA è accettata da `openssl verify` e da `cryptography`
 (`verify_directly_issued_by`), e una CRL forgiata allo stesso modo è letta come della CA. La regola 6 della 0.8.0
 giudicava la chiave per tipo e lunghezza: 32 ottetti Ed25519 qualsiasi passavano.
-**Diverso:** `_key` passa ogni chiave Ed25519 a `ed25519_order.key_problem` (il codice della 0.7.0, invariato) e ogni
+**Diverso:** `_key` passa ogni chiave Ed25519 a `ed25519_order.key_problem` (il modulo della 0.7.0, come lo ha lasciato la 0.8.0) e ogni
 chiave Ed448 a `ed448_order.key_problem`; una chiave rifiutata è il motivo nuovo `eddsa_point`, non `weak_key`, perché
 nessuna prova di esistenza la salva. **Ed448:** nessun lavoro dello stesso autore aveva un controllo da copiare
 (censimento del 22/12: Ed448 vi compare solo per essere rifiutato); il modulo è scritto da RFC 8032 5.2 (decodifica
@@ -357,5 +357,26 @@ nessuna prova di esistenza la salva. **Ed448:** nessun lavoro dello stesso autor
 testo dell'RFC e rifatte con `cryptography` dalle chiavi segrete) e su chiavi generate da `cryptography`. Misura che lo
 motiva: con OpenSSL 3.0.22 la chiave (1, 0) di ordine 4 prende R = (1, 0), S = 0 su ogni messaggio e su un
 certificato; Ed448 resta nella lista (ETSI TS 119 312 V2.1.1 clausola 6.2, ECCG ACM v3.0 sezione 5.2), con questa
-regola. **Non aggiunto:** un controllo di R sulla firma dei certificati: sotto una chiave del sottogruppo OpenSSL e
-`cryptography` rifiutano ogni R di ordine piccolo (72 prove, 22/12).
+regola. **Non aggiunto:** un controllo di R sulla firma dei certificati: sotto una chiave del sottogruppo chi non ha la
+chiave privata non fa verificare un R di ordine piccolo (72 prove con S = 0, 1 e casuale, nessuna accettata, 22/12); il
+titolare sì, con S = k·s (R neutro per Ed25519, R = (±1, 0) per Ed448: accettate da OpenSSL e `cryptography`, misurato),
+e quella firma consegna il suo scalare segreto a chi la legge (s = S/k mod L).
+
+## Chiavi RSA del cammino: prove di plausibilità di NIST SP 800-89 — `nucleo/openssl.py` regola 6 (0.9.0, 22/12/2026)
+
+Origine: rilievo R11 di NEMESIS sulla 0.9.0 (22/12): una radice RSA il cui modulo è un primo di 3072 bit (e = 65537)
+è ammessa dalla regola 6 della 0.8.0, chiunque ne calcola l'esponente privato (d = e⁻¹ mod (n − 1)) e una foglia
+firmata così passa `openssl verify` ai livelli 1, 2 e 3. Nessun lavoro dello stesso autore aveva un controllo da
+copiare: la regola è scritta dal testo vigente, NIST SP 800-89 (novembre 2006, pagina di csrc.nist.gov letta il 22/12:
+nessuna revisione né ritiro; PDF sha256 5fe82a3a38701547d96f3f0e810b7df5637d5c6723b7c30e17bc9caf4b613810) sezione
+5.3.3, prove 3–5, a cui rimandano FIPS 186-5 (febbraio 2023, sezioni 3.3 e 5.2 punto 8) e SP 800-56B Rev. 2 (marzo 2019,
+riconfermata il 06/01/2026) sezione 6.4.2.2.
+**Diverso:** `_key` chiama `_rsa_problem(n, e)` prima dei parametri e della misura: n o e pari, e = 1, n con un fattore
+sotto 752, n primo (o pseudoprimo forte in base 2), n potenza, n oltre 8192 bit danno il motivo nuovo `rsa_key`, non
+`weak_key`, in ogni giorno. Un e pari era `weak_key` (regola dell'esponente dispari di TS 119 312 6.2.2.1): ora è
+`rsa_key`. **Scelte dichiarate:** Miller-Rabin con la sola base 2 al posto di basi casuali (l'errore cade solo dalla
+parte del rifiuto; un esponenziale modulare per chiave: 0,07–0,08 s a 3072 bit, 0,17–0,19 s a 4096, 1,3–1,5 s a 8192), tetto di 8192 bit contro il
+costo scelto da chi fa la chiave, risposta tenuta per 1024 chiavi. Il numero r stampato in SP 800-89 5.3.3 è il prodotto
+dei primi dispari da 3 a 743 (131) e non a 751 come dice il testo: si seguono la prova e la nota («smaller than 752»,
+«from 3 to 751»). **Secondo giro:** con `LOOSE` solo quando ogni motivo lasciato fuori è `weak_key`; ogni altro motivo
+(`not_read`, `eddsa_point`, `rsa_key`) è la risposta.

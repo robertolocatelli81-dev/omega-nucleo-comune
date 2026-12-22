@@ -11,7 +11,7 @@ Version 0.9.0. Standard library only (PyNaCl 1.6.2 or later, when installed, mak
 | `nucleo/programs.py` | `which_absolute(name)`: a program of an absolute PATH folder (on Windows one that names its drive), never the current folder; `run_program(argv, env=, timeout=)`: no shell (on Windows a `.bat` or `.cmd` file is refused: the system would run it through `cmd.exe`), the environment given and nothing else, stdin empty |
 | `nucleo/files.py` | `create_exclusive`, `create_private`, `private_tmpdir`: a random name, `O_CREAT\|O_EXCL\|O_NOFOLLOW`, at most 64 tries and only on a name already taken; on Windows the access list of the owner alone, and a name the system reserves is refused; `read_regular(path, limit)` (0.7.0): the bytes of a regular file of at most `limit` bytes, a FIFO, a device or a folder refused without blocking, a file whose size or modification time changes while read refused (`ReadRefused`) |
 | `nucleo/jsonio.py` | `json_loads_strict(s, max_depth=512)`: the loader for data from outside, under the rule "Strict JSON" below; `json_loads_bounded(s, max_depth=512)`: nesting refused by a linear scan before the parser, the same bound on every Python, every encoding json.loads reads and wherever the caller stands in its stack (no other rule: duplicates, NaN, a BOM in bytes pass as in json.loads) |
-| `nucleo/openssl.py` | `run_openssl(args, env=, timeout=)`: openssl's answer, or `NotRun`; `anchors_above(...)`; `CHAIN`: the options of a chain check (`LOOSE`, 0.8.0: rule 2 alone, for certificates rule 6 has judged); `weak_token_signature(reply, at=)`, `SIGNER_DIGESTS` (0.5.0; `at` and the day of the digests of 224 bits, 0.8.0); `path_key_problem(certs, at=)`, `admitted_certificates(pem, at=)`, `token_with_admitted_certificates(reply, at=)`, `KEY_REASONS`, `ADMITTED` (0.8.0; the reason `eddsa_point`, 0.9.0). Rule "A check by openssl" below |
+| `nucleo/openssl.py` | `run_openssl(args, env=, timeout=)`: openssl's answer, or `NotRun`; `anchors_above(...)`; `CHAIN`: the options of a chain check (`LOOSE`, 0.8.0: rule 2 alone, for certificates rule 6 has judged); `weak_token_signature(reply, at=)`, `SIGNER_DIGESTS` (0.5.0; `at` and the day of the digests of 224 bits, 0.8.0); `path_key_problem(certs, at=)`, `admitted_certificates(pem, at=)`, `token_with_admitted_certificates(reply, at=)`, `KEY_REASONS`, `ADMITTED` (0.8.0; the reasons `eddsa_point` and `rsa_key`, and `RSA_MAX_BITS`, 0.9.0). Rule "A check by openssl" below |
 | `nucleo/mldsa.py` | `mldsa_private_class(level)`: the private key class of `cryptography` for ML-DSA-44, -65 or -87 when the ALGORITHM is there, else None: the module `mldsa` can be there without it (the Linux wheel of 47.0.0) |
 | `nucleo/isolation.py` | `run_isolation_test(argv_a, argv_b, env=, rounds=2000, wrapper_a=, wrapper_b=)`, `play(ask_a, ask_b)`, `chsh_statistic(records)`: do two parties pass information while they answer? Rule "Isolation by CHSH" below |
 | `nucleo/registry.py` | `DEFAULT` (`omega-registry/1`), `Registry.signature_status(name, year)`, `allowed_until(name)`, `hash_function(name)`, `time_source_role(kind)`, `extended(version, ...)` (0.6.0): the closed, versioned lists of signature algorithms, hash functions and sources of time; `KEY_SIZES`, `key_size_until(family, bits)` (0.8.0): the days of the RSA keys of a certificate path and of the digests of a token's signature. Rule "Algorithms and sources of time" below |
@@ -307,7 +307,7 @@ it after reading), floats as Python floats.
      up to 2028-12-31; from 2029-01-01 it is `weak_key`, and a token on such a chain then passes only with a proof of
      existence from before that day.
    - RSA of 1024 to 1899 bits: admitted on a day before 2019-10-01; under 1024 bits, on no day.
-   - Every RSA key has an odd exponent e, 2^16 < e < 2^256.
+   - Every RSA key has an exponent e with 2^16 < e < 2^256 (an even e, and e = 1, are `rsa_key`, below).
    - Anything else is refused on every day: another curve (secp256k1, P-224, FRP256v1), explicit curve parameters, DSA,
      HashML-DSA, HashSLH-DSA, SLH-DSA of 128 bits, LMS, HSS, XMSS, an algorithm not named, a key not read. Some of
      these are agreed and not supported here, and so refused as well: DSA with log2(p) >= 3000 and log2(q) >= 250 (ACM
@@ -351,8 +351,8 @@ it after reading), floats as Python floats.
    ETSI/SOGIS"), and ML-DSA and SLH-DSA, here they are taken, as ACM v3.0 section 5.2 lists them. NIST SP 800-131A Rev. 2
    (March 2019, final; Rev. 3 is an initial public draft of October 2024, read on csrc.nist.gov on 2026-12-21), Table 2,
    verification: RSA of 2048 bits or more "Acceptable", 1024 to 2047 bits "Legacy use".
-   - An Ed25519 or Ed448 key is admitted only when it is a point of the subgroup of order L (0.9.0): one that RFC 8032
-     does not decode, of small order or of mixed order (`ed25519_order.key_problem`, `ed448_order.key_problem`: rules
+   - An Ed25519 or Ed448 key is admitted only when it is a point of the subgroup of order L (0.9.0): one of 32 or 57
+     octets (another length is `weak_key`, as before) that RFC 8032 does not decode, of small order or of mixed order (`ed25519_order.key_problem`, `ed448_order.key_problem`: rules
      "Ed25519 keys and R" and "Ed448 keys" below) is `eddsa_point`, on every day. The key 01||0^31 of Ed25519 and the
      key (1, 0) of Ed448 take, under OpenSSL 3.0.22 and `cryptography` 50.0.1, one signature on every message (R of
      small order, S = 0): a root with such a key "signs" any certificate and any CRL, made by one without its private key
@@ -363,13 +363,49 @@ it after reading), floats as Python floats.
      on any day. RFC 8032 5.1.7 and 5.2.7 let a verifier check the cofactored equation, under which these keys verify;
      ETSI TS 119 312 V2.1.1 clause 6.2 and ECCG ACM v3.0 section 5.2 agree EdDSA (Ed25519 and Ed448), so both stay in
      the list, with this rule. A signature of a certificate with R of small order under a key of the subgroup needs no
-     rule here: OpenSSL 3.0.22 and `cryptography` 50.0.1 refuse it (each of the 8 small-order R of Ed25519 and the 4 of
-     Ed448, with S = 0, S = 1 and a random S: 72 checks, none taken; measured on 2026-12-22), since one without the
-     private key cannot make it verify, and the holder of the key signs what it wants anyway.
+     rule here: one without the private key does not make it verify (OpenSSL 3.0.22 and `cryptography` 50.0.1 took none
+     of the 8 small-order R of Ed25519 and the 4 of Ed448 with S = 0, S = 1 and a random S: 72 checks, measured on
+     2026-12-22). The holder of the key does, with S = k*s (R the neutral point for Ed25519, R = (1, 0) or (-1, 0) for
+     Ed448: taken by both, measured), and signs what it wants anyway; that signature gives its secret scalar to every
+     reader (s = S/k mod L).
+   - An RSA key (`rsaEncryption` or `id-RSASSA-PSS`) must pass, on every day and before its size is judged, the
+     plausibility tests of NIST SP 800-89 (November 2006, final; its page on csrc.nist.gov, read on 2026-12-22, names
+     no revision and no withdrawal; PDF sha256 5fe82a3a38701547d96f3f0e810b7df5637d5c6723b7c30e17bc9caf4b613810),
+     section 5.3.3, tests 3 to 5: the modulus n and the exponent e odd, n composite and not a power (no b >= 2, c >= 2
+     with n = b^c, step e), no factor of n under 752 (step f); and e is not 1 (test 2; e = 1 is outside the range of FIPS
+     186-5). Otherwise the reason is `rsa_key` (0.9.0), message "its RSA key is refused (<why>)" (or RSA-PSS), why one
+     of `modulus_too_large`, `exponent_even`, `exponent_one`, `modulus_even`, `modulus_small_factor`,
+     `modulus_not_composite`, `modulus_power`, checked in this order. Not `weak_key`: no proof of existence keeps it.
+     Under a prime modulus, a prime power or a modulus with a small factor anyone computes the private exponent, and
+     under e = 1 the signature is the padded digest: roots made so (3072 bits: a prime, the square of a prime of 1536
+     bits, 3 times a prime; e = 1 on a real modulus) and a leaf signed with the exponent so computed pass `openssl
+     verify` at `-auth_level` 1, 2 and 3 (OpenSSL 3.0.22), and but for e = 1 `verify_directly_issued_by` of
+     `cryptography` 50.0.1 (measured on 2026-12-22; `tests/test_openssl.py`,
+     `test_rule_6_refuses_an_rsa_anchor_anyone_signs_under`, writes in its log whether openssl takes each); with 2 times
+     a prime both refuse the leaf. FIPS 186-5
+     (February 2023, in force; its page names errata to come, planning note of 2026-12-18) sends a verifier to SP 800-89
+     for the validity of a public key (sections 3.3 and 5.2, item 8) and gives e odd, 2^16 < e < 2^256 (Appendix
+     A.1.1, criterion 1(b)); NIST SP 800-56B Rev. 2 (March 2019, reaffirmed on 2026-01-06), section 6.4.2.2, takes the
+     same tests of SP 800-89 5.3.3 for keys of key establishment. Tests 1 and 2 (the size of n, the range of e) are the
+     days and the range above (`weak_key`). How each test is made here: compositeness by the Miller-Rabin test of FIPS
+     186-5 Appendix B.3.1 with the one base 2 in place of bases from a random bit generator: a prime passes it, so a
+     prime modulus is always refused; a composite it does not show composite (a strong pseudoprime to the base 2, as
+     1373653 = 829 * 1657) is refused as well, the error only ever on the side of a refusal (2387797 = 773 * 3089
+     as well); n = 1 is not composite either. A power by the integer c-th root of n for c = 2 and every odd prime c
+     up to the bit length of n over 9 (the root, without a factor under 752, is at least 757, over 2^9). The small
+     factors by the GCD of n with the product of the 132 odd primes from 3 to 751: the decimal r printed in SP 800-89
+     5.3.3 is the product of the 131 from 3 to 743 (751 does not divide it; measured on its PDF), while the test and
+     the note there say "smaller than 752" and "from 3 to 751": the test and the note are followed. A modulus
+     over 8192 bits is `rsa_key` (`modulus_too_large`) without the tests: the test of compositeness takes one modular
+     exponentiation: with the test of powers 0.023 to 0.025 s at 2048 bits, 0.074 to 0.081 s at 3072, 0.17 to 0.19 s
+     at 4096 and 1.3 to 1.5 s at 8192 in Python 3.9, 3.11 and 3.13 on one machine (measured on 2026-12-22), and the
+     size would be set by the maker of the key; of the 148 roots of the system's store here (Debian ca-certificates
+     20250419) the 106 with an RSA key have 2048 or 4096 bits. The answer for each (n, e) is kept for the next 1024 keys.
    A key outside the list on that day is `weak_key`: under ETSI EN 319 102-1 V1.4.1 (2024-06), clause 5.2.8.4.1 (and
    Table 5 of clause 5.1.3), the answer is INDETERMINATE, CRYPTO_CONSTRAINTS_FAILURE_NO_POE, not "not valid"; with a
    proof of existence from before the day the key stopped being reliable the validation passes (NOTE 2 there). A key
-   that is not read is `not_read`. An EdDSA key off the subgroup is `eddsa_point` (0.9.0), not valid on any day.
+   that is not read is `not_read`. An EdDSA key off the subgroup is `eddsa_point` and an RSA key that fails the tests of
+   SP 800-89 is `rsa_key` (0.9.0), not valid on any day.
    With openssl. `CHAIN` is at level 2, which refuses RSA under 2048 bits on the path openssl builds (at level 1, up to
    0.7.0, RSA of 1024 bits passed: measured with OpenSSL 3.0.22 on 2026-12-21) but takes secp256k1, of 128 bits of
    security. So a work gives openssl only certificates of keys admitted on `at`: `admitted_certificates(pem, at=)` for
@@ -381,9 +417,12 @@ it after reading), floats as Python floats.
    alone), since the keys are already judged: level 2 would refuse RSA of 1900 to 2047 bits, and RSA under 1900 bits
    on a day of a proof before 2019-10-01. A work that checks a certificate with `verify` also calls
    `path_key_problem([leaf], at=)`. When the check on what was kept is refused and something was left out, the work
-   runs it again on the files as given with `LOOSE`: if that passes, the answer is `weak_key`, else the refusal stands.
-   When a reason left out is `eddsa_point` (0.9.0) there is no second run: the answer is `eddsa_point`, since openssl
-   takes the forged path (the second run would make it `weak_key`, a key that a proof of existence keeps).
+   runs it again on the files as given with `LOOSE` only when every reason left out is `weak_key` (0.9.0; up to 0.8.0
+   every reason was `weak_key` or `not_read`): if that passes, the answer is `weak_key`, else the refusal stands. Any
+   other reason left out (`not_read`, `eddsa_point`, `rsa_key`, and a reason a later version adds) is the answer, with
+   no second run: a key no proof of existence keeps would become `weak_key`, and openssl reads certificates this reader
+   does not (the root forged under an Ed25519 key of small order, its outer length not in the shortest form, passes
+   `openssl verify`, OpenSSL 3.0.22, and its key is not read here). What is not read is refused.
    A work that does not filter keeps `CHAIN`. A work that builds the path itself calls `path_key_problem(path, at=)`.
    Nothing here needs `cryptography` (the key is read from the DER of the certificate) or reads a clock.
 
@@ -479,10 +518,10 @@ answers None or, in this order:
 
 Written from RFC 8032 5.2 (constants, decoding, the addition of 5.2.4, complete on this curve); no work had an Ed448
 check to copy (census of 2026-12-22). The four points of small order are found from the curve in the test, the base
-point and the public keys of the eight test vectors of RFC 8032 7.4 are taken, and so are keys made by `cryptography`.
+point and the eight public keys of the nine test vectors of RFC 8032 7.4 are taken, and so are keys made by `cryptography`.
 One scalar multiplication by L per key (about 0.01 s on one machine); not constant time, for public values only. There
 is no rule for R here: in the author's works Ed448 is named only to be refused (census of 2026-12-22), and with
-the key checked a small-order R under a key of the subgroup is refused by OpenSSL (measured, rule 6).
+the key checked one without the private key does not make a small-order R verify (measured, rule 6).
 
 ## Reading a file a caller names (0.7.0)
 
@@ -502,8 +541,11 @@ Where each function comes from and what changed: DIFFERENZE.md.
 - Security: rule 6 of "A check by openssl". An Ed25519 or Ed448 key of a path (the root or anchor included, and the
   issuer of a CRL) that is not a point of the subgroup of order L is `eddsa_point`; up to 0.8.0 it was admitted, and
   with a root of key 01||0^31 (Ed25519) or (1, 0) (Ed448) anyone made a certificate or a CRL that openssl and
-  `cryptography` take. New module `nucleo/ed448_order.py`. Each work that checks a chain copies 0.9.0. Details:
-  CHANGELOG.md.
+  `cryptography` take. New module `nucleo/ed448_order.py`. An RSA key of a path that fails the plausibility tests of
+  NIST SP 800-89 5.3.3 (a prime modulus, a power, a factor under 752, an even n or e) or has e = 1 is `rsa_key`; 0.8.0
+  admitted it at an admitted size (else, and for e = 1 or an even e, it was `weak_key`), and with a root whose modulus is a prime anyone made a
+  certificate openssl takes. A work runs the second check with `LOOSE` only when every reason left out is `weak_key`.
+  Each work that checks a chain copies 0.9.0. Details: CHANGELOG.md.
 
 ## 0.8.0 (dated 2026-12-21, the day of its last changes; released when the tag `v0.8.0` has its GitHub release)
 

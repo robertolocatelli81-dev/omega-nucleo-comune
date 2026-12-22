@@ -49,6 +49,20 @@
       "ref": "https://www.rfc-editor.org/rfc/rfc10073.json",
       "pinned": "10b25531ea3bb7acac910959379ba7634db009a5cfec8ff4ae45e42c24339928",
       "why": "the composite names of nucleo/registry.py"
+    },
+    {
+      "id": "nist-sp-800-89",
+      "kind": "url-sha256",
+      "ref": "https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-89.pdf",
+      "pinned": "5fe82a3a38701547d96f3f0e810b7df5637d5c6723b7c30e17bc9caf4b613810",
+      "why": "rule 6, rsa_key (0.9.0): the plausibility tests of an RSA public key, section 5.3.3"
+    },
+    {
+      "id": "nist-fips-186-5",
+      "kind": "url-sha256",
+      "ref": "https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.186-5.pdf",
+      "pinned": "fbb9c7c2ba442f03c57b63b43c888311903c9d0f29f89b06efdebd9b619140c5",
+      "why": "rule 6: the range of e (A.1.1) and Miller-Rabin (B.3.1); its page names errata to come (2026-12-18)"
     }
   ]
 }

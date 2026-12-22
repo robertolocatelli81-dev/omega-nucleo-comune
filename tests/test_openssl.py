@@ -3,8 +3,11 @@
 """README.md, "A check by openssl", with the openssl of the system, and an openssl written here that fails as asked."""
 import base64
 import datetime
+import hashlib
 import itertools
+import math
 import os
+import random
 import shutil
 import subprocess
 import sys
@@ -479,6 +482,79 @@ class Chains(unittest.TestCase):
             self.assertEqual(got[1], "certificate 1 of the path: its %s key is refused (small_order_key)"
                              % alg.replace("ED", "Ed"))
             self.assertEqual(O.admitted_certificates(pem(forged_root), at=AT), (b"", ["eddsa_point"]), alg)
+            # the same root, its outer length not in the shortest form: openssl reads it, this reader does not
+            self.assertIn(forged_root[1], (0x81, 0x82), alg)
+            longer = bytes([0x30, forged_root[1] + 1, 0]) + forged_root[2:]
+            sys.stderr.write("and with a length not in its shortest form: %s ... "
+                             % ("yes" if verify(longer, forged_leaf) == 0 else "no"))
+            self.assertEqual(O.path_key_problem([forged_leaf, longer], at=AT),
+                             ("not_read", "certificate 1 of the path: its key is not read"), alg)
+            self.assertEqual(O.admitted_certificates(pem(longer), at=AT), (b"", ["not_read"]), alg)
+
+    def test_rule_6_refuses_an_rsa_anchor_anyone_signs_under(self):
+        """0.9.0: a root of RSA whose key is put, in its DER, to a modulus anyone computes a private exponent for (a
+        prime, a power of a prime, 3 times a prime, an even one) or to e = 1, and a leaf signed with that exponent.
+        OpenSSL 3.0.22 takes the chain (2026-12-22; but for the even modulus): the nucleus refuses the root, whatever
+        openssl answers; the real chain passes, an altered signature does not; real keys of 2048, 3072 and 4096 bits
+        made by openssl are admitted"""
+        for bits in (2048, 3072, 4096):
+            self.do("genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:%d" % bits, "-out", self.p("k.key"))
+            der = self.do("req", "-new", "-x509", "-config", self.p("ext.cnf"), "-key", self.p("k.key"), "-subj", "/CN=k",
+                          "-days", "2", "-outform", "DER").stdout
+            self.assertIsNone(O.path_key_problem([der], at=AT), bits)
+        self.do("genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:3072", "-out", self.p("root.key"))
+        self.do("req", "-new", "-x509", "-config", self.p("ext.cnf"), "-extensions", "ca", "-key", self.p("root.key"),
+                "-subj", "/CN=r", "-days", "2", "-out", self.p("root.crt"))
+        self.cert("tsa", "t", "tsa", "root", key="p256")
+        root, leaf = (self.do("x509", "-in", self.p(n + ".crt"), "-outform", "DER").stdout for n in ("root", "tsa"))
+        spki = self.do("pkey", "-in", self.p("root.key"), "-pubout", "-outform", "DER").stdout
+        real = O._der_items(O._der_items(spki)[0][1])
+        self.assertEqual(root.count(real[1][1]), 1)
+
+        def with_key(n, e):
+            """the root, its key put to (n, e), each length written again"""
+            cert = O._der_items(O._der_items(root)[0][1])
+            tbs = O._der_items(cert[0][1])
+            pos = 6 if tbs[0][0] == 0xA0 else 5
+            tbs[pos] = (0x30, _tlv(*real[0]) + _tlv(0x03, b"\x00" + _tlv(0x30, _int(n) + _int(e))))
+            return _tlv(0x30, _tlv(0x30, b"".join(_tlv(*x) for x in tbs)) + b"".join(_tlv(*x) for x in cert[1:]))
+
+        def resign(cert, n, d):
+            """cert signed sha256WithRSAEncryption (RFC 8017 8.2, EMSA-PKCS1-v1_5) with the exponent d mod n"""
+            tbs = O._der_items(O._der_items(cert)[0][1])[0]
+            k = (n.bit_length() + 7) // 8
+            info = bytes.fromhex("3031300d060960864801650304020105000420") + hashlib.sha256(_tlv(*tbs)).digest()
+            em = b"\x00\x01" + b"\xff" * (k - 3 - len(info)) + b"\x00" + info
+            sig = pow(int.from_bytes(em, "big"), d, n).to_bytes(k, "big")
+            return _tlv(0x30, _tlv(*tbs) + _tlv(0x30, _tlv(0x06, _oid_der("1.2.840.113549.1.1.11")) + NULL)
+                        + _tlv(0x03, b"\x00" + sig))
+
+        def pem(der):
+            return b"-----BEGIN CERTIFICATE-----\n" + base64.encodebytes(der) + b"-----END CERTIFICATE-----\n"
+
+        def verify(anchor, cert):
+            self.put("a.pem", pem(anchor))
+            self.put("l.pem", pem(cert))
+            return run(["verify", *O.CHAIN, "-CAfile", self.p("a.pem"), "-no-CApath", "-no-CAstore",
+                        self.p("l.pem")]).returncode
+        self.assertEqual(verify(root, leaf), 0)                                     # the real chain
+        self.assertIsNone(O.path_key_problem([leaf, root], at=AT))
+        self.assertNotEqual(verify(root, leaf[:-1] + bytes([leaf[-1] ^ 1])), 0)     # an altered signature
+        n_real = int.from_bytes(O._der_items(O._der_items(real[1][1][1:])[0][1])[0][1], "big")
+        e = 65537
+        for name, n, ee, d, why in (
+                ("a prime modulus", M3217, e, pow(e, -1, M3217 - 1), "modulus_not_composite"),
+                ("the square of a prime", M1279 ** 2, e, pow(e, -1, M1279 * (M1279 - 1)), "modulus_power"),
+                ("3 times a prime", 3 * M3217, e, pow(e, -1, 2 * (M3217 - 1)), "modulus_small_factor"),
+                ("2 times a prime", 2 * M3217, e, pow(e, -1, M3217 - 1), "modulus_even"),
+                ("e = 1", n_real, 1, 1, "exponent_one")):
+            forged_root, forged_leaf = with_key(n, ee), resign(leaf, n, d)
+            sys.stderr.write("%s: openssl alone takes it: %s ... "
+                             % (name, "yes" if verify(forged_root, forged_leaf) == 0 else "no"))
+            self.assertEqual(O.path_key_problem([forged_leaf, forged_root], at=AT),
+                             ("rsa_key", "certificate 1 of the path: its RSA key is refused (%s)" % why), name)
+            self.assertEqual(O.admitted_certificates(pem(forged_root), at=AT), (b"", ["rsa_key"]), name)
+        self.assertEqual(verify(root, resign(leaf, n_real, 3)), 2)   # the control: a signature by another exponent
 
     def test_a_token_signed_over_sha1_passes_chain_and_is_refused_by_rule_5(self):
         self.cert("root", "r", "ca")
@@ -741,8 +817,47 @@ def _spki(oid, key, params=b"", unused=b"\x00"):
     return _tlv(0x30, _tlv(0x30, _tlv(0x06, _oid_der(oid)) + params) + _tlv(0x03, unused + key))
 
 
-def _rsa_key(bits, e=65537):
-    return _tlv(0x30, _int((1 << (bits - 1)) | 1) + _int(e))
+def _rsa_n(bits):
+    """757 times the first odd m over 2^(bits - 1) / 757 without a factor under 757: a modulus of `bits` bits that
+    passes SP 800-89 5.3.3 (0.9.0); only its size is real"""
+    m = ((1 << (bits - 1)) // 757 + 1) | 1
+    while any(m % q == 0 for q in range(3, 757, 2)):
+        m += 2
+    return 757 * m
+
+
+def _rsa_key(bits, e=65537, n=None):
+    return _tlv(0x30, _int(_rsa_n(bits) if n is None else n) + _int(e))
+
+
+def _probable_prime(n, rng):
+    """an oracle apart from nucleo/openssl.py: Miller-Rabin with 24 random bases"""
+    if n < 4:
+        return n in (2, 3)
+    d, s = n - 1, 0
+    while d % 2 == 0:
+        d, s = d // 2, s + 1
+    for _ in range(24):
+        x = pow(rng.randrange(2, n - 1), d, n)
+        if x in (1, n - 1):
+            continue
+        for _ in range(s - 1):
+            x = x * x % n
+            if x == n - 1:
+                break
+        else:
+            return False
+    return True
+
+
+def _prime(bits, rng):
+    while True:
+        n = rng.getrandbits(bits) | 1 << (bits - 1) | 1
+        if all(n % q for q in (3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37)) and _probable_prime(n, rng):
+            return n
+
+
+M3217, M2203, M1279, M127 = 2 ** 3217 - 1, 2 ** 2203 - 1, 2 ** 1279 - 1, 2 ** 127 - 1   # Mersenne primes
 
 
 def _cert_der(spki, version=True):
@@ -811,8 +926,6 @@ class PathKeys(unittest.TestCase):
             "RSA 1899": _spki("1.2.840.113549.1.1.1", _rsa_key(1899), NULL),
             "RSA e = 3": _spki("1.2.840.113549.1.1.1", _rsa_key(2048, 3), NULL),
             "RSA e = 65535": _spki("1.2.840.113549.1.1.1", _rsa_key(2048, 65535), NULL),
-            "RSA e = 2^16": _spki("1.2.840.113549.1.1.1", _rsa_key(2048, 2 ** 16), NULL),
-            "RSA e even": _spki("1.2.840.113549.1.1.1", _rsa_key(2048, 65538), NULL),
             "RSA e = 2^256 + 1": _spki("1.2.840.113549.1.1.1", _rsa_key(2048, 2 ** 256 + 1), NULL),
             "RSA without NULL": _spki("1.2.840.113549.1.1.1", _rsa_key(2048)),
             "RSA with a SEQUENCE": _spki("1.2.840.113549.1.1.1", _rsa_key(2048), _tlv(0x30, b"")),
@@ -838,6 +951,10 @@ class PathKeys(unittest.TestCase):
             "P-256 compressed form 4": _spki(EC, b"\x04" + b"\x01" * 32, _tlv(0x06, _oid_der("1.2.840.10045.3.1.7"))),
             "P-256 empty point": _spki(EC, b"", _tlv(0x06, _oid_der("1.2.840.10045.3.1.7"))),
             "Ed25519 of 31 bytes": _spki("1.3.101.112", b"\x01" * 31),
+            "Ed25519 of 33 bytes": _spki("1.3.101.112", ED25519_GOOD + b"\x00"),   # one octet more than its size
+            "Ed448 of 58 bytes": _spki("1.3.101.113", ED448_GOOD + b"\x00"),
+            "ML-DSA-44 of 1313 bytes": _spki("2.16.840.1.101.3.4.3.17", b"\x01" * 1313),
+            "SLH-DSA-SHA2-192s of 49 bytes": _spki("2.16.840.1.101.3.4.3.22", b"\x01" * 49),
             "Ed25519 with NULL": _spki("1.3.101.112", b"\x01" * 32, NULL),
             "X25519": _spki("1.3.101.110", b"\x01" * 32),
             "ML-DSA-65 of ML-DSA-44's length": _spki("2.16.840.1.101.3.4.3.18", b"\x01" * 1312),
@@ -909,7 +1026,102 @@ class PathKeys(unittest.TestCase):
             reply = _tlv(0x30, _tlv(0x30, _tlv(0x02, b"\x00"))
                          + _tlv(0x30, _tlv(0x06, b"\x2a") + _tlv(0xA0, _tlv(0x30, sd))))
             self.assertEqual(O.token_with_admitted_certificates(reply, at=AT)[1], ["eddsa_point"], name)
-        self.assertEqual(O.KEY_REASONS, ("weak_key", "not_read", "eddsa_point"))
+        self.assertEqual(O.KEY_REASONS, ("weak_key", "not_read", "eddsa_point", "rsa_key"))
+
+    RSA_REFUSED = {"a prime of 3217 bits": (M3217, 65537, "modulus_not_composite"),
+                   "a prime of 2203 bits": (M2203, 65537, "modulus_not_composite"),
+                   "a prime, e = 3": (M3217, 3, "modulus_not_composite"),
+                   "the prime 757": (757, 65537, "modulus_not_composite"), "1": (1, 65537, "modulus_not_composite"),
+                   "a strong pseudoprime to 2, 829 * 1657": (1373653, 65537, "modulus_not_composite"),
+                   "a power of a prime, 25": (M127 ** 25, 65537, "modulus_power"),
+                   "a square of a prime": (M1279 ** 2, 65537, "modulus_power"),
+                   "a square of a modulus": (_rsa_n(1536) ** 2, 65537, "modulus_power"),
+                   "a cube of a modulus": (_rsa_n(1024) ** 3, 65537, "modulus_power"),
+                   "757^331, c near bits / 9": (757 ** 331, 65537, "modulus_power"),
+                   "757^853, 8159 bits": (757 ** 853, 65537, "modulus_power"),
+                   "3 times a prime": (3 * M3217, 65537, "modulus_small_factor"),
+                   "751 times": (751 * (_rsa_n(3072) // 757), 65537, "modulus_small_factor"),
+                   "even": (2 * M3217, 65537, "modulus_even"), "even, 2^3072": (1 << 3072, 65537, "modulus_even"),
+                   "e = 1": (_rsa_n(3072), 1, "exponent_one"), "e = 65538": (_rsa_n(3072), 65538, "exponent_even"),
+                   "e = 2^16": (_rsa_n(3072), 2 ** 16, "exponent_even"), "e = 0": (_rsa_n(3072), 0, "exponent_even"),
+                   "e even, n prime": (M3217, 2 ** 255, "exponent_even"),
+                   "8193 bits": (_rsa_n(8193), 65537, "modulus_too_large"),
+                   "8193 bits, 2^8192 + 1": ((1 << 8192) + 1, 65537, "modulus_too_large")}
+
+    def test_rsa_keys_anyone_signs_under(self):
+        """0.9.0: an RSA key that fails NIST SP 800-89 5.3.3 tests 3 to 5, or has e = 1, is rsa_key, at every place of
+        the path, on every day, with any parameters, in a file of certificates and in a token"""
+        good, weak = _cert_der(self.GOOD["RSA 2048"]), _cert_der(self.WEAK["RSA 1024"])
+        for name, (n, e, why) in self.RSA_REFUSED.items():
+            for oid, params, family in (("1.2.840.113549.1.1.1", NULL, "RSA"), ("1.2.840.113549.1.1.10", b"", "RSA-PSS"),
+                                        ("1.2.840.113549.1.1.1", b"", "RSA"), ("1.2.840.113549.1.1.10", NULL, "RSA-PSS")):
+                bad = _cert_der(_spki(oid, _rsa_key(0, e, n), params))
+                for version in (True, False):
+                    got = O.path_key_problem([_cert_der(_spki(oid, _rsa_key(0, e, n), params), version)], at=AT)
+                    self.assertEqual(got, ("rsa_key", "certificate 0 of the path: its %s key is refused (%s)"
+                                           % (family, why)), name)
+            for at in ("1970-01-01", "2019-09-30", "9999-12-31"):
+                self.assertEqual(O.path_key_problem([bad], at=at)[0], "rsa_key", (name, at))
+            for i, path in enumerate(([bad, good, good], [good, bad, good], [good, good, bad])):   # signer, sub, anchor
+                self.assertEqual(O.path_key_problem(path, at=AT)[1][:16], "certificate %d of" % i, name)
+            self.assertEqual(O.path_key_problem([weak, bad], at=AT)[0], "weak_key")   # the first of the path
+            self.assertEqual(O.path_key_problem([bad, weak], at=AT)[0], "rsa_key")
+            pem = b"-----BEGIN CERTIFICATE-----\n" + base64.b64encode(bad) + b"\n-----END CERTIFICATE-----\n"
+            self.assertEqual(O.admitted_certificates(pem, at=AT), (b"", ["rsa_key"]), name)
+            sd = (_tlv(0x02, b"\x03") + _tlv(0x31, b"") + _tlv(0x30, b"") + _tlv(0xA0, good + bad)
+                  + _tlv(0x31, _tlv(0x30, _tlv(0x02, b"\x01"))))
+            reply = _tlv(0x30, _tlv(0x30, _tlv(0x02, b"\x00"))
+                         + _tlv(0x30, _tlv(0x06, b"\x2a") + _tlv(0xA0, _tlv(0x30, sd))))
+            self.assertEqual(O.token_with_admitted_certificates(reply, at=AT)[1], ["rsa_key"], name)
+        # the bounds, each on its admitted side: 757 times, 8192 bits, e = 3 and e = 2^256 + 1 (weak_key, by the day)
+        for n, e, want in ((_rsa_n(3072), 65537, None), (_rsa_n(8192), 65537, None), (_rsa_n(3072), 3, "weak_key"),
+                           (_rsa_n(3072), 2 ** 256 + 1, "weak_key"), (_rsa_n(3072), 2 ** 16 + 1, None)):
+            got = O.path_key_problem([_cert_der(_spki("1.2.840.113549.1.1.1", _rsa_key(0, e, n), NULL))], at=AT)
+            self.assertEqual(got and got[0], want, (n.bit_length(), e))
+        self.assertEqual(_rsa_n(8192).bit_length(), 8192)
+        self.assertEqual(O.RSA_MAX_BITS, 8192)
+
+    def test_rsa_moduli_generated(self):
+        """the tests of SP 800-89 5.3.3 against an oracle written here: every odd n of a range by trial division, and
+        random keys of the shapes anyone signs under (primes, powers, small factors) and of two primes"""
+        rng = random.Random(20261222)
+        under = [q for q in range(3, 752, 2) if all(q % f for f in range(3, q, 2))]
+        self.assertEqual((len(under), under[-1]), (132, 751))
+        self.assertEqual(O._UNDER_752, math.prod(under))
+        # the exponents c of the test of powers: the odd primes up to 8192 / 9 (757^c is at least 2^(9c))
+        self.assertEqual(O._ODD_PRIMES, [q for q in range(3, 911, 2) if all(q % f for f in range(3, q, 2))])
+
+        def trial(m):   # the smallest factor of m over 1, by division
+            return next((f for f in range(3, math.isqrt(m) + 1, 2) if m % f == 0), m)
+
+        def power(m):
+            return any(round(m ** (1 / c)) ** c == m for c in range(2, m.bit_length() + 1))
+        for m in range(757 ** 2 - 20000, 757 ** 2 + 20000, 2):   # odd, over and under 757^2
+            f = trial(m)
+            want = ("modulus_small_factor" if f < 752 else "modulus_not_composite" if f == m
+                    else "modulus_power" if power(m) else None)
+            self.assertEqual(O._rsa_problem(m, 65537), want, m)
+        for bits in (256, 512, 1024):
+            p, q = _prime(bits, rng), _prime(bits, rng)
+            self.assertIsNone(O._rsa_problem(p * q, 65537), bits)
+            self.assertEqual(O._rsa_problem(p, 65537), "modulus_not_composite", bits)
+            for k in (2, 3, 5):
+                self.assertEqual(O._rsa_problem(p ** k, 65537), "modulus_power", (bits, k))
+            self.assertEqual(O._rsa_problem((p * q) ** 2, 65537), "modulus_power", bits)
+            for f in (3, 5, 743, 751):
+                self.assertEqual(O._rsa_problem(f * p * q, 65537), "modulus_small_factor", (bits, f))
+            self.assertEqual(O._rsa_problem(757 * p, 65537), None, bits)
+            self.assertEqual(O._rsa_problem(2 * p * q, 65537), "modulus_even", bits)
+            self.assertEqual(O._rsa_problem(p * q, 1), "exponent_one", bits)
+            self.assertEqual(O._rsa_problem(p * q, rng.getrandbits(64) << 1), "exponent_even", bits)
+        # Miller-Rabin is not Fermat's test, and its base is 2: found by a search of p * q, 757 <= p < q < 40000
+        for n in (1735841, 12854437, 4922413):   # 2^(n - 1) = 1 mod n, not strong pseudoprimes to 2: composite
+            self.assertEqual((pow(2, n - 1, n), O._rsa_problem(n, 65537)), (1, None), n)
+        for n in (2387797, 5256091, 7883731):    # strong pseudoprimes to 2, not to 3: refused, as a prime would be
+            self.assertEqual(O._rsa_problem(n, 65537), "modulus_not_composite", n)
+            self.assertLess(trial(n), n)
+        for bad in (1 << 8192 | 1, 1 << 16384 | 1):
+            self.assertEqual(O._rsa_problem(bad, 65537), "modulus_too_large")
 
     def test_the_day(self):
         """RSA has the days of registry.KEY_SIZES (ECCG ACM v3.0, EU DSS 6.5.2); a proof of existence before the day keeps
