@@ -1114,7 +1114,7 @@ class PathKeys(unittest.TestCase):
             sd = (_tlv(0x02, b"\x03") + _tlv(0x31, b"") + _tlv(0x30, b"") + _tlv(0xA0, b"".join(certs))
                   + _tlv(0x31, _tlv(0x30, _tlv(0x02, b"\x01"))))
             return _tlv(0x30, _tlv(0x30, _tlv(0x02, b"\x00")) + _tlv(0x30, _tlv(0x06, b"\x2a") + _tlv(0xA0, _tlv(0x30, sd))))
-        other = _cert_der(self.GOOD["Ed25519"])
+        other = _cert_der(self.GOOD["ML-DSA-65"])   # a key that takes no work (0.9.1: Ed25519 takes some)
         for bits, most in ((8192, 16), (4096, 128), (3072, 303), (2048, 1024), (1025, 1024), (1024, 8192)):
             c = cert(bits)
             day = "2010-01-01" if bits < 1900 else AT   # a day the size is admitted on
@@ -1134,6 +1134,29 @@ class PathKeys(unittest.TestCase):
         self.assertEqual(O.admitted_certificates(
             b"".join(b"-----BEGIN CERTIFICATE-----\n" + base64.b64encode(x) + b"\n-----END CERTIFICATE-----\n"
                      for x in [big] * 40 + [other] * 40 + [cert(8192)] * 16), at=AT)[1], ["rsa_key"] * 40)
+
+    def test_eddsa_work(self):
+        """0.9.1: each Ed25519 key takes 1 of RSA_WORK and each Ed448 key 4, so one token holds at most 1024 and 256 of
+        them (an eighth), and the next is not_read; before, 1000 copies of one Ed448 certificate took 9.2 s"""
+        self.assertEqual(O.EDDSA_WORK, {"1.3.101.112": 1, "1.3.101.113": 4})
+
+        def reply(certs):
+            sd = (_tlv(0x02, b"\x03") + _tlv(0x31, b"") + _tlv(0x30, b"") + _tlv(0xA0, b"".join(certs))
+                  + _tlv(0x31, _tlv(0x30, _tlv(0x02, b"\x01"))))
+            return _tlv(0x30, _tlv(0x30, _tlv(0x02, b"\x00")) + _tlv(0x30, _tlv(0x06, b"\x2a") + _tlv(0xA0, _tlv(0x30, sd))))
+        for name, cost in (("Ed25519", 1), ("Ed448", 4)):
+            c = _cert_der(self.GOOD[name])
+            most = O.RSA_WORK // 8 // cost
+            self.assertEqual(O.token_with_admitted_certificates(reply([c] * most), at=AT)[1], [], name)
+            self.assertEqual(O.token_with_admitted_certificates(reply([c] * (most + 2)), at=AT)[1], ["not_read"] * 2, name)
+            most = O.RSA_WORK // cost
+            self.assertIsNone(O.path_key_problem([c] * most, at=AT), name)
+            self.assertEqual(O.path_key_problem([c] * (most + 1), at=AT)[0], "not_read", name)
+            pem = b"-----BEGIN CERTIFICATE-----\n" + base64.b64encode(c) + b"\n-----END CERTIFICATE-----\n"
+            self.assertEqual(O.admitted_certificates(pem * (most + 1), at=AT)[1], ["not_read"], name)
+        mixed = [_cert_der(self.GOOD["Ed448"])] * 200 + [_cert_der(self.GOOD["Ed25519"])] * 224   # 800 + 224 = 1024
+        self.assertEqual(O.token_with_admitted_certificates(reply(mixed), at=AT)[1], [])
+        self.assertEqual(O.token_with_admitted_certificates(reply(mixed + mixed[-1:]), at=AT)[1], ["not_read"])
 
     def test_rsa_moduli_generated(self):
         """the tests of SP 800-89 5.3.3 against an oracle written here: every odd n of a range by trial division, and

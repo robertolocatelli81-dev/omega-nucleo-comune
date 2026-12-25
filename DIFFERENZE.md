@@ -387,3 +387,12 @@ fattori (misurato il 22/12). Il numero r stampato in SP 800-89 5.3.3 è il prodo
 dei primi dispari da 3 a 743 (131) e non a 751 come dice il testo: si seguono la prova e la nota («smaller than 752»,
 «from 3 to 751»). **Secondo giro:** con `LOOSE` solo quando ogni motivo lasciato fuori è `weak_key`; ogni altro motivo
 (`not_read`, `eddsa_point`, `rsa_key`) è la risposta.
+
+## Lavoro delle chiavi EdDSA — `nucleo/openssl.py` regola 6 (0.9.1, 25/12/2026)
+
+Origine: revisione automatica di sicurezza di cryptovalid-opencore al push del tag v0.33.0 (25/12), che copia la
+0.9.0: il controllo di punto delle chiavi Ed25519 e Ed448 (0.9.0) è Python puro e non prendeva niente di `RSA_WORK`.
+Misura: 1000 copie di un certificato Ed448 in un token di 268 KiB, 10,3 s; 4000, 48,4 s. **Diverso:** ogni chiave
+Ed25519 prende 1 e ogni Ed448 4 dello stesso lavoro (`EDDSA_WORK`), dalla misura di oggi (1,4 e 9,3 ms) e da quella
+della 0.9.0 (un'unità di `RSA_WORK` ≈ 2,8 ms); la chiave dopo è `not_read`. Gli stessi token: 3,2 e 3,1 s.
+**Non fatto:** una cache delle chiavi già viste: con il tetto il tempo resta limitato anche per copie uguali.

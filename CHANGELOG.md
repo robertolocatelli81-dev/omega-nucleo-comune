@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.9.1 (2026-12-25)
+
+- Security, rule 6 of "A check by openssl" in README.md: the point check of an Ed25519 or Ed448 key, added in 0.9.0,
+  is pure Python (1.4 ms an Ed25519 key, 9.3 ms an Ed448 key, Python 3.11) and took nothing of `RSA_WORK`. The
+  certificates of a token are under no signature, so anyone adds some: measured on 2026-12-25,
+  `token_with_admitted_certificates` took 10.3 s for 1000 copies of one Ed448 certificate (a token of 268 KiB) and
+  48.4 s for 4000, the time growing with the size of the token (found by an automated security review of a work that
+  copies 0.9.0). Now each Ed25519 key takes 1 and each Ed448 key 4 of the same work (`EDDSA_WORK`, a unit of
+  `RSA_WORK` being about 2.8 ms by the measure of 0.9.0): at most 1024 Ed25519 or 256 Ed448 keys in one token, 8192 or
+  2048 in one call of `path_key_problem` or `admitted_certificates`; the next key is `not_read`. The same two tokens
+  take 3.2 and 3.1 s. Verdicts change only for a token or a file with more EdDSA keys than that.
+- Tests: `test_eddsa_work` (each bound and the key after it, a token of both); it fails on 0.9.0. In
+  `test_rsa_sign_cache_and_work` the certificate that takes no work is ML-DSA-65, no longer Ed25519.
+
 ## 0.9.0 (2026-12-22)
 
 - Security, rule 6 of "A check by openssl" in README.md: an Ed25519 or Ed448 key of a path must be a point of the
