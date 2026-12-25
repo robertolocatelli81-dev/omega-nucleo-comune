@@ -14,7 +14,7 @@
   work of the call, where until 0.9.0 the RSA keys alone counted: of two RSA keys of 8192 bits and one Ed25519 key in
   one token, the third is now `not_read`.
 - Security, rule 4: `admitted_certificates` and `anchors_above` looked for the END of a block once for each BEGIN line
-  that no END follows, to the end of the file: 2.2 s for a file of 4000 such lines (109 KiB), 52 s for 16000
+  that no END follows, to the end of the file: 2.2 s for a file of 4000 such lines (109 KiB), 35 s for 16000
   (438 KiB; measured on 2026-12-25, Python 3.11). Such a file is now answered at once, with the same answer (no
   certificate, `not a file of certificates alone`); every other file is read as before. Test:
   `test_begin_lines_without_end`.

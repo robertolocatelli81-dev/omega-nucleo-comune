@@ -161,7 +161,7 @@ class Certificates(unittest.TestCase):
 
     def test_begin_lines_without_end(self):
         """0.9.1: a file of BEGIN lines that no END follows is answered in the time of its size (the search of each
-        block's END went to the end of the file: 2.2 s for 4000 lines, 52 s for 16000)"""
+        block's END went to the end of the file: 2.2 s for 4000 lines, 35 s for 16000)"""
         begin, end = b"-----BEGIN CERTIFICATE-----\n", b"-----END CERTIFICATE-----\n"
         for pem in (begin * 16000, self.C + begin * 16000, begin * 16000 + b"-----END X509 CRL-----\n",
                     begin * 16000 + b" " + end, begin * 16000 + b"-----END CERTIFICATE\n"):

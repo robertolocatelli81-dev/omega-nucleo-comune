@@ -397,8 +397,9 @@ Ed25519 prende 1 e ogni Ed448 4 dello stesso lavoro (`EDDSA_WORK`), dalla misura
 della 0.9.0 (un'unità di `RSA_WORK` ≈ 2,8 ms); la chiave dopo è `not_read`. Gli stessi token: 3,2 e 3,1 s.
 **Non fatto:** una cache delle chiavi già viste: con il tetto il tempo resta limitato anche per copie uguali.
 **Nella stessa 0.9.1** (revisione NEMESIS di e07b057, 25/12): `_certificates` (regola 4) cercava l'END di ogni riga
-BEGIN fino alla fine del file: 16000 righe BEGIN senza END (438 KiB) 52 s; ora un BEGIN dopo l'ultimo END dà subito la
+BEGIN fino alla fine del file: 16000 righe BEGIN senza END (438 KiB) 35 s; ora un BEGIN dopo l'ultimo END dà subito la
 risposta di prima (prova differenziale vecchio/nuovo su 300000 file, 0 differenze). `bell_beacon.verify_strand`: la
 chiave RSA del record, verificata prima del pin, non aveva tetto ai bit (record di 1,3 MiB, 27 s); ora `MAX_RSA_BITS` =
-8192, il massimo di `RSA_MAX_BITS` della regola 6. Espressioni dello stesso tipo (BEGIN…END pigra senza guardia) sono
-in ap2-evidence-pack (`ap2_evidence.py`, tre): si correggono lì alla copia della 0.9.1.
+8192, il valore di `RSA_MAX_BITS` della regola 6. Espressioni dello stesso tipo (BEGIN…END pigra senza guardia, tempo
+quadratico misurato) sono in ap2-evidence-pack (`ap2_evidence.py` a 65bec8a, due: righe 1674 e 6285; la terza BEGIN…END
+pigra, riga 2540, non ammette «-» fra BEGIN e END e resta lineare): si correggono lì alla copia della 0.9.1.

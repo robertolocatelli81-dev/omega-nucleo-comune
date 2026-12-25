@@ -470,6 +470,7 @@ class Programs(unittest.TestCase):
             def listed(n):
                 out = subprocess.run([os.path.join(_common.SYSDIR, "tasklist.exe"), "/FI", "PID eq %d" % n, "/NH",
                                       "/FO", "CSV"], capture_output=True).stdout.decode("utf-8", "replace")
+                self.tasklist_said = out.strip()   # shown by assert_gone: its image name tells a PID reused
                 return '"%d"' % n in out
             self.assertTrue(listed(os.getpid()), "tasklist does not list this very process: it would list no other")
             return listed(pid)
@@ -514,10 +515,11 @@ class Programs(unittest.TestCase):
     def assert_gone(self):
         self.assertTrue(self.runs(os.getpid()))
         for f in self.started():
-            end = time.time() + 10   # Windows: TerminateProcess and a job's end return before the process has gone
+            # Windows: TerminateProcess and a job's end return before the process has gone; POSIX: one look, as before
+            end = time.time() + (10 if os.name == "nt" else 0)
             while self.runs(int(f.rsplit("_", 1)[1])):
                 if time.time() > end:
-                    self.fail(f + " still runs")
+                    self.fail(f + " still runs " + getattr(self, "tasklist_said", ""))
                 time.sleep(0.2)
 
     HELPER = ("import subprocess\nc = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'])\n"

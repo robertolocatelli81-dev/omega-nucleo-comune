@@ -174,7 +174,7 @@ def _certificates(pem: bytes) -> List[bytes]:
     for m in _END.finditer(pem):
         last = m.start()
     if pem.rfind(b"-----BEGIN") > last:
-        return []   # 0.9.1: a BEGIN after the last END opens no block; _BLOCK looked for its END once for each (16000: 52 s)
+        return []   # 0.9.1: a BEGIN after the last END opens no block; _BLOCK looked for its END once for each (16000: 35 s)
     found = _BLOCK.findall(pem)
     return found if pem.count(b"-----BEGIN") == len(found) else []
 

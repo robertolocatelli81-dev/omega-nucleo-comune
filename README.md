@@ -565,7 +565,7 @@ Where each function comes from and what changed: DIFFERENZE.md.
   4000 copies of one Ed448 certificate, 1.0 MiB). It now takes `RSA_WORK` as RSA keys do (`EDDSA_WORK`). Each work
   that copies 0.9.0 copies 0.9.1. Details: CHANGELOG.md.
 - Security: rule 4 of "A check by openssl". A file of certificates whose lines BEGIN have no END after them took a time
-  growing with the square of their number (52 s for 16000 lines, 438 KiB); it is answered at once, with the same answer.
+  growing with the square of their number (35 s for 16000 lines, 438 KiB); it is answered at once, with the same answer.
 - Security: `bell_beacon`. The RSA key a chain record carries, verified before the pin, had no bound of size (27 s for a
   record of 1.3 MiB); a key of more than 8192 bits is `key`.
 
