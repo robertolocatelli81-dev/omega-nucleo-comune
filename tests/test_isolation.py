@@ -514,8 +514,11 @@ class Programs(unittest.TestCase):
     def assert_gone(self):
         self.assertTrue(self.runs(os.getpid()))
         for f in self.started():
-            if self.runs(int(f.rsplit("_", 1)[1])):
-                self.fail(f + " still runs")
+            end = time.time() + 10   # Windows: TerminateProcess and a job's end return before the process has gone
+            while self.runs(int(f.rsplit("_", 1)[1])):
+                if time.time() > end:
+                    self.fail(f + " still runs")
+                time.sleep(0.2)
 
     HELPER = ("import subprocess\nc = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'])\n"
               "open(os.path.join(%r, 'pid_helper_' + str(c.pid)), 'w').close()\n")
