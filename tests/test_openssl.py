@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -157,6 +158,19 @@ class Certificates(unittest.TestCase):
                        (self.C * 2 + b"-----BEGIN X509 CRL-----\nAA==\n-----END X509 CRL-----\n", 0),
                        (self.C * 2 + b"-----BEGIN CERTIFICATE-----\nAA==\n", 0)):
             self.assertEqual(len(O._certificates(pem)), n, pem)
+
+    def test_begin_lines_without_end(self):
+        """0.9.1: a file of BEGIN lines that no END follows is answered in the time of its size (the search of each
+        block's END went to the end of the file: 2.2 s for 4000 lines, 52 s for 16000)"""
+        begin, end = b"-----BEGIN CERTIFICATE-----\n", b"-----END CERTIFICATE-----\n"
+        for pem in (begin * 16000, self.C + begin * 16000, begin * 16000 + b"-----END X509 CRL-----\n",
+                    begin * 16000 + b" " + end, begin * 16000 + b"-----END CERTIFICATE\n"):
+            t = time.monotonic()
+            self.assertEqual(O._certificates(pem), [], pem[-40:])
+            self.assertLess(time.monotonic() - t, 5, pem[-40:])
+        self.assertEqual(len(O._certificates(self.C * 16000)), 16000)   # the blocks openssl reads stay
+        self.assertEqual(O._certificates(begin * 3 + end), [])           # one END for three BEGIN: not these blocks alone
+        self.assertEqual(O.admitted_certificates(begin * 16000, at=AT), (b"", ["not a file of certificates alone"]))
 
 
 @unittest.skipUnless(_openssl3() or os.environ.get("NUCLEO_REQUIRE_OPENSSL3"), "OpenSSL 3.0 or later is needed")
@@ -1137,7 +1151,7 @@ class PathKeys(unittest.TestCase):
 
     def test_eddsa_work(self):
         """0.9.1: each Ed25519 key takes 1 of RSA_WORK and each Ed448 key 4, so one token holds at most 1024 and 256 of
-        them (an eighth), and the next is not_read; before, 1000 copies of one Ed448 certificate took 9.2 s"""
+        them (an eighth), and the next is not_read; before, 1000 copies of one Ed448 certificate took 10.3 s"""
         self.assertEqual(O.EDDSA_WORK, {"1.3.101.112": 1, "1.3.101.113": 4})
 
         def reply(certs):
@@ -1157,6 +1171,20 @@ class PathKeys(unittest.TestCase):
         mixed = [_cert_der(self.GOOD["Ed448"])] * 200 + [_cert_der(self.GOOD["Ed25519"])] * 224   # 800 + 224 = 1024
         self.assertEqual(O.token_with_admitted_certificates(reply(mixed), at=AT)[1], [])
         self.assertEqual(O.token_with_admitted_certificates(reply(mixed + mixed[-1:]), at=AT)[1], ["not_read"])
+        # the work is taken before the point check (a key over the bound is never tested), by a key the check refuses
+        # as by one it takes, and it is one work with the RSA keys
+        calls = []
+        counted = {o: (name, lambda pub, f=f: calls.append(1) or f(pub)) for o, (name, f) in O._POINT.items()}
+        c = _cert_der(self.GOOD["Ed448"])
+        with mock.patch.dict(O._POINT, counted):
+            self.assertEqual(O.token_with_admitted_certificates(reply([c] * 300), at=AT)[1], ["not_read"] * 44)
+        self.assertEqual(len(calls), 256)
+        bad = _cert_der(_ed_spki(ED_REFUSED["Ed25519 of mixed order 1"]))
+        self.assertEqual(O.token_with_admitted_certificates(reply([bad] * 1030), at=AT)[1],
+                         ["eddsa_point"] * 1024 + ["not_read"] * 6)
+        rsa = _cert_der(_spki("1.2.840.113549.1.1.1", _rsa_key(8192), NULL))
+        self.assertEqual(O.token_with_admitted_certificates(reply([rsa, rsa, c]), at=AT)[1], ["not_read"])
+        self.assertEqual(O.token_with_admitted_certificates(reply([c, rsa, rsa]), at=AT)[1], ["not_read"])
 
     def test_rsa_moduli_generated(self):
         """the tests of SP 800-89 5.3.3 against an oracle written here: every odd n of a range by trial division, and

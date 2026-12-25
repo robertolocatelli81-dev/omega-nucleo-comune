@@ -282,9 +282,13 @@ class OneTextForEachValue(unittest.TestCase):
         n = int_b64u(KEY[0])
         raw = base64.urlsafe_b64decode(n + "=" * (-len(n) % 4))
         for name, value in (("not base64url", n[:-1] + "+"), ("empty", ""), ("leading zero byte", b64u(b"\x00" + raw)),
-                            ("even", int_b64u(KEY[0] + 1)), ("2047 bits", int_b64u(KEY[0] >> 1 | 1))):
+                            ("even", int_b64u(KEY[0] + 1)), ("2047 bits", int_b64u(KEY[0] >> 1 | 1)),
+                            ("8193 bits", int_b64u(1 << 8192 | 1)), ("4 194 304 bits", int_b64u(1 << 4194303 | 1))):
             st = seal(strand_content(key={"alg": "RS256", "e": "AQAB", "kty": "RSA", "n": value}), KEY)
             _refuse(self, "key", lambda: verify_strand(text(st)), name)
+        most = (1 << 8191 | 1, 0)   # 8192 bits: read, and the signature (not this key's) refused
+        st = seal(strand_content(rsa=most), KEY)
+        _refuse(self, "bad_signature", lambda: verify_strand(text(st)), "8192 bits")
 
     def test_signature_size_and_value(self):
         n = KEY[0]

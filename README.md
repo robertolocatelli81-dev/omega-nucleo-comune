@@ -31,7 +31,7 @@ Randomness Beacon (CURBy, University of Colorado Boulder and NIST, https://rando
 What is checked: the CID is the SHA3-512 (or another hash of `HASHES`) of the DAG-CBOR bytes of `data`; the signature is
 a compact JWS (RFC 7515 §3.1) whose header is `{"alg":"RS256"}` and nothing else, whose payload is the multihash of the
 DAG-CBOR bytes of `content`, signed with RSASSA-PKCS1-v1_5 SHA-256 (RFC 8017 §8.2.2, the whole encoded block compared)
-by the key of the chain record, RSA of 2048 bits or more, exponent 65537; a pulse names its chain; a run of pulses goes
+by the key of the chain record, RSA of 2048 to 8192 bits, exponent 65537; a pulse names its chain; a run of pulses goes
 index by index with `links[0]` = the CID of the pulse before. `pinned`, a chain CID, binds the key (`not_before`
 refuses to answer without it, `not_pinned`): the CID of a chain
 record is a hash of its content, key included. `CURBY_CHAINS` holds the CIDs of CURBy's chains read on 2026-12-18.
@@ -562,8 +562,12 @@ Where each function comes from and what changed: DIFFERENZE.md.
 
 - Security: rule 6 of "A check by openssl". The point check of an Ed25519 or Ed448 key, new in 0.9.0, took no work, so
   a token whose unsigned certificates repeat one EdDSA key held a verifier for as long as its size allowed (48.4 s for
-  4000 copies of one Ed448 certificate, 1.1 MiB). It now takes `RSA_WORK` as RSA keys do (`EDDSA_WORK`). Each work
+  4000 copies of one Ed448 certificate, 1.0 MiB). It now takes `RSA_WORK` as RSA keys do (`EDDSA_WORK`). Each work
   that copies 0.9.0 copies 0.9.1. Details: CHANGELOG.md.
+- Security: rule 4 of "A check by openssl". A file of certificates whose lines BEGIN have no END after them took a time
+  growing with the square of their number (52 s for 16000 lines, 438 KiB); it is answered at once, with the same answer.
+- Security: `bell_beacon`. The RSA key a chain record carries, verified before the pin, had no bound of size (27 s for a
+  record of 1.3 MiB); a key of more than 8192 bits is `key`.
 
 ## 0.9.0 (dated 2026-12-22, the day of its last changes; released when the tag `v0.9.0` has its GitHub release)
 

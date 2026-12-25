@@ -10,8 +10,20 @@
   copies 0.9.0). Now each Ed25519 key takes 1 and each Ed448 key 4 of the same work (`EDDSA_WORK`, a unit of
   `RSA_WORK` being about 2.8 ms by the measure of 0.9.0): at most 1024 Ed25519 or 256 Ed448 keys in one token, 8192 or
   2048 in one call of `path_key_problem` or `admitted_certificates`; the next key is `not_read`. The same two tokens
-  take 3.2 and 3.1 s. Verdicts change only for a token or a file with more EdDSA keys than that.
-- Tests: `test_eddsa_work` (each bound and the key after it, a token of both); it fails on 0.9.0. In
+  take 3.2 and 3.1 s. Verdicts change only for a token or a file whose RSA and EdDSA keys together take more than the
+  work of the call, where until 0.9.0 the RSA keys alone counted: of two RSA keys of 8192 bits and one Ed25519 key in
+  one token, the third is now `not_read`.
+- Security, rule 4: `admitted_certificates` and `anchors_above` looked for the END of a block once for each BEGIN line
+  that no END follows, to the end of the file: 2.2 s for a file of 4000 such lines (109 KiB), 52 s for 16000
+  (438 KiB; measured on 2026-12-25, Python 3.11). Such a file is now answered at once, with the same answer (no
+  certificate, `not a file of certificates alone`); every other file is read as before. Test:
+  `test_begin_lines_without_end`.
+- Security, `nucleo/bell_beacon.py`: a chain record carries its RSA key, and `verify_strand` verifies the signature
+  before it compares the pin; the size of the key had no bound, and the time grows faster than it: 1.8 s for a record
+  of 342 KiB (n of 1 048 576 bits), 27 s for one of 1.3 MiB (measured on 2026-12-25, Python 3.11). A key of more than
+  8192 bits is now `key` (`MAX_RSA_BITS`). No work calls this module today. Test: `test_key_n`.
+- Tests: `test_eddsa_work` (each bound and the key after it, a token of both, the point check never called over the
+  bound, keys the check refuses, RSA and EdDSA keys in one token); it fails on 0.9.0. In
   `test_rsa_sign_cache_and_work` the certificate that takes no work is ML-DSA-65, no longer Ed25519.
 
 ## 0.9.0 (2026-12-22)

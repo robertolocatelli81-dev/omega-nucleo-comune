@@ -31,6 +31,7 @@ _UNKNOWN = re.compile(rb"(?:(?:WARNING: can't open config file|ERROR: ld\.so): [
 _VERDICT = re.compile(rb"^Verification: (?:OK|FAILED)\b", re.M)   # of `ts -verify`, 1.1.1, 3.x and LibreSSL
 _OK = re.compile(rb": OK\r?$", re.M)                               # of `verify`, after the file's name, the same
 _BLOCK = re.compile(rb"^-----BEGIN (?:X509 )?CERTIFICATE-----[ \t\r]*\n.*?^-----END (?:X509 )?CERTIFICATE-----", re.S | re.M)
+_END = re.compile(rb"^-----END (?:X509 )?CERTIFICATE-----", re.M)
 
 
 class NotRun(Exception):
@@ -169,6 +170,11 @@ def weak_token_signature(reply: bytes, *, at: str) -> Optional[str]:
 
 def _certificates(pem: bytes) -> List[bytes]:
     """The certificates of `pem` when openssl reads these blocks and nothing else, else none (rule 4)."""
+    last = -1
+    for m in _END.finditer(pem):
+        last = m.start()
+    if pem.rfind(b"-----BEGIN") > last:
+        return []   # 0.9.1: a BEGIN after the last END opens no block; _BLOCK looked for its END once for each (16000: 52 s)
     found = _BLOCK.findall(pem)
     return found if pem.count(b"-----BEGIN") == len(found) else []
 
@@ -241,7 +247,7 @@ RSA_MAX_BITS = 8192   # over it rsa_key: the time of the tests would be the key 
 RSA_WORK = 8192
 # 0.9.1: the point check of an Ed25519 or Ed448 key (pure Python) takes the same work: 1 for Ed25519, 4 for Ed448
 # (1.4 and 9.3 ms a key, a unit of RSA_WORK is about 2.8 ms). Before, 1000 copies of one Ed448 certificate in a token of
-# 268 KiB took 9.2 s and the work had no bound (measured 2026-12-25)
+# 268 KiB took 10.3 s and the work had no bound (measured 2026-12-25)
 EDDSA_WORK = {"1.3.101.112": 1, "1.3.101.113": 4}
 _ODD_PRIMES = [q for q in range(3, RSA_MAX_BITS // 9 + 1, 2) if all(q % f for f in range(3, math.isqrt(q) + 1, 2))]
 _UNDER_752 = math.prod(q for q in _ODD_PRIMES if q < 752)   # SP 800-89 5.3.3 f): the 132 odd primes from 3 to 751
