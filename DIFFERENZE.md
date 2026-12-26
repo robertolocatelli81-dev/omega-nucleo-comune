@@ -403,3 +403,26 @@ chiave RSA del record, verificata prima del pin, non aveva tetto ai bit (record 
 8192, il valore di `RSA_MAX_BITS` della regola 6. Espressioni dello stesso tipo (BEGIN…END pigra senza guardia, tempo
 quadratico misurato) sono in ap2-evidence-pack (`ap2_evidence.py` a 65bec8a, due: righe 1674 e 6285; la terza BEGIN…END
 pigra, riga 2540, non ammette «-» fra BEGIN e END e resta lineare): si correggono lì alla copia della 0.9.1.
+
+## Chiave RSA da sola, motivo dell'esponente, ora di una marca, tetti del lettore DER — `nucleo/openssl.py` (0.10.0, 26/12/2026)
+
+**`rsa_key_problem`.** Origine: un lavoro che verifica RS256 sotto una JWK o una chiave PEM non ha un certificato da
+dare a `path_key_problem`, e sotto un modulo primo chiunque firma. Nessuna regola nuova: il pezzo di `_key` che giudica (n, e) è ora
+`_rsa_key`, chiamato da `_key` e dalla funzione pubblica. **Diverso:** un n o un e negativo (che da un certificato non
+arriva: un INTEGER senza lo zero in testa è letto senza segno) è `not_read`.
+**Motivo dell'esponente.** Un motivo nuovo avrebbe cambiato le risposte: ap2-evidence-pack e cryptovalid-opencore fanno il
+secondo giro solo quando ogni motivo è `weak_key` (`SECOND_RUN`), e un motivo sconosciuto è la risposta. Cambia quindi solo
+il messaggio, che comincia ancora con «its key is not admitted (» e contiene ancora `ADMITTED`.
+**`token_time`.** Fonti: pq-scitt `src/pq_scitt/scitt/timestamp.py` (`_accuratezza`, `_tempo`, `_tstinfo`, a v0.4.0) e
+omega-sigillo-strati `src/sigillo_strati/timestamp.py` (`_read`, 1997a58), stesso autore, Apache-2.0. **Uguale a
+pq-scitt:** ordine e unicità di secondi, millis e micros, secondi sotto 2^31, «non dichiarata» diversa da zero nel
+lettore. **Diverso da sigillo:** là le parti si accettavano in ogni ordine e ripetute, in forma non minima, con millis e
+micros a 0, e il margine era in secondi interi; qui microsecondi esatti e solo la forma DER. Il tetto di un giorno di
+sigillo è una sua scelta e resta là. **Diverso da pq-scitt:** numeri interi al posto di `Fraction` (una frazione di
+genTime oltre la sesta cifra allarga l'intervallo di un microsecondo); `ordering` FALSE scritto per esteso e
+un'estensione critica non sono giudicati qui.
+**Tetti.** Misura prima della correzione (0.9.1): 37 volte la dimensione del token con elementi da 2 ottetti, 82 con un
+identificatore di un arco per ottetto, tempo quadratico con un arco solo. A 64 KiB (il massimo di `omega-renewal/1`) il
+picco era 2,2 MiB (5,2 con l'identificatore): lì il tetto non serve per la memoria; serve per i lavori che leggono token
+più grandi e, a ogni misura, per il tempo dell'identificatore
+(0,67 s a 64 KiB). **Non fatto:** un tetto alla dimensione del token, che è di chi lo legge.

@@ -4,14 +4,14 @@ The common core of Roberto Locatelli's works. The works stay separate; the core 
 copies it into each of them (vendoring), with a manifest of sha256 digests: every work stays installable alone, with
 no new dependency, and its CI tells a copy that was changed or left behind.
 
-Version 0.9.1. Standard library only (PyNaCl 1.6.2 or later, when installed, makes `ed25519_order.key_problem` faster; nothing needs it), Python >= 3.9, Linux, macOS and Windows. Licence Apache-2.0 (LICENSE, NOTICE).
+Version 0.10.0. Standard library only (PyNaCl 1.6.2 or later, when installed, makes `ed25519_order.key_problem` faster; nothing needs it), Python >= 3.9, Linux, macOS and Windows. Licence Apache-2.0 (LICENSE, NOTICE).
 
 | Module | Functions |
 |---|---|
 | `nucleo/programs.py` | `which_absolute(name)`: a program of an absolute PATH folder (on Windows one that names its drive), never the current folder; `run_program(argv, env=, timeout=)`: no shell (on Windows a `.bat` or `.cmd` file is refused: the system would run it through `cmd.exe`), the environment given and nothing else, stdin empty |
 | `nucleo/files.py` | `create_exclusive`, `create_private`, `private_tmpdir`: a random name, `O_CREAT\|O_EXCL\|O_NOFOLLOW`, at most 64 tries and only on a name already taken; on Windows the access list of the owner alone, and a name the system reserves is refused; `read_regular(path, limit)` (0.7.0): the bytes of a regular file of at most `limit` bytes, a FIFO, a device or a folder refused without blocking, a file whose size or modification time changes while read refused (`ReadRefused`) |
 | `nucleo/jsonio.py` | `json_loads_strict(s, max_depth=512)`: the loader for data from outside, under the rule "Strict JSON" below; `json_loads_bounded(s, max_depth=512)`: nesting refused by a linear scan before the parser, the same bound on every Python, every encoding json.loads reads and wherever the caller stands in its stack (no other rule: duplicates, NaN, a BOM in bytes pass as in json.loads) |
-| `nucleo/openssl.py` | `run_openssl(args, env=, timeout=)`: openssl's answer, or `NotRun`; `anchors_above(...)`; `CHAIN`: the options of a chain check (`LOOSE`, 0.8.0: rule 2 alone, for certificates rule 6 has judged); `weak_token_signature(reply, at=)`, `SIGNER_DIGESTS` (0.5.0; `at` and the day of the digests of 224 bits, 0.8.0); `path_key_problem(certs, at=)`, `admitted_certificates(pem, at=)`, `token_with_admitted_certificates(reply, at=)`, `KEY_REASONS`, `ADMITTED` (0.8.0; the reasons `eddsa_point` and `rsa_key`, `RSA_MAX_BITS` and `RSA_WORK`, 0.9.0; `EDDSA_WORK`, 0.9.1). Rule "A check by openssl" below |
+| `nucleo/openssl.py` | `run_openssl(args, env=, timeout=)`: openssl's answer, or `NotRun`; `anchors_above(...)`; `CHAIN`: the options of a chain check (`LOOSE`, 0.8.0: rule 2 alone, for certificates rule 6 has judged); `weak_token_signature(reply, at=)`, `SIGNER_DIGESTS` (0.5.0; `at` and the day of the digests of 224 bits, 0.8.0); `path_key_problem(certs, at=)`, `admitted_certificates(pem, at=)`, `token_with_admitted_certificates(reply, at=)`, `KEY_REASONS`, `ADMITTED` (0.8.0; the reasons `eddsa_point` and `rsa_key`, `RSA_MAX_BITS` and `RSA_WORK`, 0.9.0; `EDDSA_WORK`, 0.9.1); `rsa_key_problem(n, e, at=)` (0.10.0): rule 6 for an RSA key that is not in a certificate; `token_time(reply)`, `TokenTime`, `TokenTimeRefused`, `TIME_REASONS` (0.10.0): the time a token states and its accuracy, rule 7. Rule "A check by openssl" below |
 | `nucleo/mldsa.py` | `mldsa_private_class(level)`: the private key class of `cryptography` for ML-DSA-44, -65 or -87 when the ALGORITHM is there, else None: the module `mldsa` can be there without it (the Linux wheel of 47.0.0) |
 | `nucleo/isolation.py` | `run_isolation_test(argv_a, argv_b, env=, rounds=2000, wrapper_a=, wrapper_b=)`, `play(ask_a, ask_b)`, `chsh_statistic(records)`: do two parties pass information while they answer? Rule "Isolation by CHSH" below |
 | `nucleo/registry.py` | `DEFAULT` (`omega-registry/1`), `Registry.signature_status(name, year)`, `allowed_until(name)`, `hash_function(name)`, `time_source_role(kind)`, `extended(version, ...)` (0.6.0): the closed, versioned lists of signature algorithms, hash functions and sources of time; `KEY_SIZES`, `key_size_until(family, bits)` (0.8.0): the days of the RSA keys of a certificate path and of the digests of a token's signature. Rule "Algorithms and sources of time" below |
@@ -307,7 +307,17 @@ it after reading), floats as Python floats.
      up to 2028-12-31; from 2029-01-01 it is `weak_key`, and a token on such a chain then passes only with a proof of
      existence from before that day.
    - RSA of 1024 to 1899 bits: admitted on a day before 2019-10-01; under 1024 bits, on no day.
-   - Every RSA key has an exponent e with 2^16 < e < 2^256 (an even e, and e = 1, are `rsa_key`, below).
+   - Every RSA key has an exponent e with 2^16 < e < 2^256 (an even e, and e = 1, are `rsa_key`, below). The reason of
+     another e is `weak_key`, and since 0.10.0 its message says "its RSA exponent is not over 2^16 and under 2^256"
+     before the list of what is admitted: up to 0.9.1 the message of a 2048-bit key with e = 3 was the list alone. The
+     reason is not a new one: a work runs its second check only when every reason is `weak_key` (below), so another
+     word there would change its answers. `admitted_certificates` and `token_with_admitted_certificates` give reasons
+     without messages, as before: `path_key_problem([der], at=)` on a certificate left out gives the message.
+   - An RSA key that is not in a certificate (a JWK of RFC 7517, a PEM public key) is judged by `rsa_key_problem(n, e,
+     at=)` (0.10.0): the same rule, reasons and messages, for `rsaEncryption`, by the same code. n and e are int, not
+     bool (else `TypeError`); a negative one is `not_read`; zero is even, so `rsa_key`. The work of one call is bounded:
+     n over 8192 bits is refused before any arithmetic on it, e is only compared. A work that judges many keys sets
+     their number: `RSA_WORK` counts the keys of the other three functions, not of this one.
    - Anything else is refused on every day: another curve (secp256k1, P-224, FRP256v1), explicit curve parameters, DSA,
      HashML-DSA, HashSLH-DSA, SLH-DSA of 128 bits, LMS, HSS, XMSS, an algorithm not named, a key not read. Some of
      these are agreed and not supported here, and so refused as well: DSA with log2(p) >= 3000 and log2(q) >= 250 (ACM
@@ -447,6 +457,41 @@ it after reading), floats as Python floats.
    `openssl verify`, OpenSSL 3.0.22, and its key is not read here). What is not read is refused.
    A work that does not filter keeps `CHAIN`. A work that builds the path itself calls `path_key_problem(path, at=)`.
    Nothing here needs `cryptography` (the key is read from the DER of the certificate) or reads a clock.
+7. **The time a token states has a width** (0.10.0). `token_time(reply)` reads genTime and accuracy of the TSTInfo in a
+   TimeStampResp (RFC 3161 §2.4.2) and gives `TokenTime(gen_time, accuracy, earliest, latest)`, whole microseconds
+   since 1970-01-01T00:00:00Z (int, no float); else `TokenTimeRefused`, a `ValueError` whose `reason` is one of
+   `TIME_REASONS`: `no_token`, `not_read`, `gen_time`, `accuracy`. It is what the token says, a claim until openssl has
+   verified the token; the status of the reply is openssl's to judge.
+   - accuracy absent: "not stated". `accuracy`, `earliest` and `latest` are None, never 0: "When the accuracy optional
+     field is not present, then the accuracy may be available through other means, e.g., the TSAPolicyId". A work that
+     needs a bound then takes it from the policy, or says that there is none.
+   - accuracy present: seconds, millis `[0]` 1 to 999, micros `[1]` 1 to 999, in this order, each at most once, each a
+     DER INTEGER in its shortest form; "If either seconds, millis or micros is missing, then a value of zero MUST be
+     taken for the missing field", so an empty SEQUENCE is an accuracy of 0, stated. Anything else (millis or micros 0
+     or over 999, a negative number, another tag) is `accuracy`. The RFC gives seconds no upper bound; here it is under
+     2^31 (68 years), as in pq-scitt, and a work sets a smaller one of its own.
+   - `earliest` = genTime - accuracy and `latest` = genTime + accuracy, both included ("By adding the accuracy value to
+     the GeneralizedTime, an upper limit of the time at which the time-stamp token has been created by the TSA can be
+     obtained. In the same way, by subtracting the accuracy [...] a lower limit").
+   - genTime is `YYYYMMDDhhmmss[.s...]Z`, a date and time of the calendar from the year 1, without a fraction that ends
+     in 0 (DER). A fraction can have any number of digits: digits after the sixth are dropped from `gen_time` and
+     `earliest`, and `latest` is one microsecond more, so that the interval always holds the exact one. A second 60 (a
+     leap second) is refused as `gen_time`: there is no such instant in this count, and nothing is guessed.
+   - The fields of TSTInfo are version 1, policy, messageImprint, serialNumber, genTime, then accuracy, ordering, nonce,
+     tsa, extensions, in this order and each at most once; else `not_read`. Their contents, but for genTime and accuracy,
+     are not judged here.
+   Sources, read on 2026-12-26 on rfc-editor.org: RFC 3161 (August 2001, Proposed Standard, not obsoleted, updated by RFC
+   5816; its errata 844, 1879, 2931 and 2932 do not touch genTime or accuracy) and RFC 5816 (April 2010, ESSCertIDv2:
+   nothing on either field). `SOURCES.json` pins the status of both.
+8. **What a DER reader keeps is bounded** (0.10.0). In every function above, at most `DER_ITEMS` = 65536 elements at one
+   level and an object identifier of at most `OID_OCTETS` = 128 octets; over it the bytes are not read, and the answer
+   is the one of bytes that are not DER. No element is under 2 octets, so a reply of up to 128 KiB (the 64 KiB of
+   `omega-renewal/1` included) never meets the first bound. Measured on 2026-12-26 (Python 3.11,
+   `tracemalloc`, `weak_token_signature`): on 0.9.1 a token of 1.0 MiB filled with elements of 2 octets took a peak of 37
+   MiB and one of 16 MiB 595 MiB, an identifier of 1.0 MiB 82 MiB, and an identifier of one arc 2.8 s at 128 KiB, a
+   time growing with the square of its length; now 8.9 MiB, 84 MiB, 7.0 MiB and under 0.01 s. What is left is about
+   five times the size of the token (each level is a copy of its bytes): the size of a token is the work's to bound,
+   and at the 64 KiB of `omega-renewal/1` the peak is 2.2 MiB with or without this rule.
 
 ## Sources that move (rule of version 0.3.0)
 
@@ -557,6 +602,16 @@ falls in the same tick of the file system's clock moves neither size nor time. T
 a caller whose writers may run at the same time takes a lock they honour.
 
 Where each function comes from and what changed: DIFFERENZE.md.
+
+## 0.10.0 (dated 2026-12-26, the day of its last changes; released when the tag `v0.10.0` has its GitHub release)
+
+- `openssl.rsa_key_problem(n, e, at=)`: rule 6 of "A check by openssl" for an RSA key that is not in a certificate. A
+  work that verifies RS256 under a JWK or a PEM key had no way to it: under a prime modulus anyone signs.
+- The message of a `weak_key` for the exponent names the exponent. No reason changes, so no answer of a work does.
+- `openssl.token_time(reply)`: genTime and accuracy of a RFC 3161 token as exact whole microseconds, and the interval
+  between them; accuracy not stated is None, not zero (rule 7).
+- Security: rule 8. The memory and the time a DER reader takes on a large hostile token have a bound.
+  Details: CHANGELOG.md.
 
 ## 0.9.1 (dated 2026-12-25, the day of its last changes; released when the tag `v0.9.1` has its GitHub release)
 

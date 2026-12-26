@@ -7,7 +7,6 @@ Exit 0 every source is where it was pinned; 1 at least one moved; 2 none moved a
 3 the file is refused (before any request) or the command line is not this one. It reads, it never writes."""
 import hashlib
 import http.client
-import json
 import os
 import re
 import stat
@@ -18,7 +17,7 @@ import urllib.request
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
-from nucleo.jsonio import JsonRefused, json_loads_strict  # noqa: E402
+from nucleo.jsonio import JsonRefused, json_loads_bounded, json_loads_strict  # noqa: E402
 
 FORMAT = "omega-sources/1"
 KEYS = ("format", "sources")
@@ -55,7 +54,7 @@ def load(text: str) -> list:
     """The sources of an omega-sources/1 file; anything outside the format raises Refused with the reason."""
     try:
         doc = json_loads_strict(text)
-    except (JsonRefused, ValueError, RecursionError) as e:
+    except (JsonRefused, ValueError) as e:
         raise Refused(f"not strict JSON: {e}") from None
     if not isinstance(doc, dict) or tuple(sorted(doc)) != KEYS:
         raise Refused(f"the file must be an object with exactly the members {', '.join(KEYS)}")
@@ -124,8 +123,8 @@ def fetch(url: str, *, digest: bool = False):
     if digest:
         return h.hexdigest()
     try:
-        return json.loads(bytes(body).decode("utf-8"))
-    except (UnicodeDecodeError, ValueError, RecursionError):
+        return json_loads_bounded(bytes(body).decode("utf-8"))   # 512 levels, on every Python
+    except ValueError:
         raise Unreachable("the answer is not JSON") from None
 
 

@@ -13,7 +13,9 @@ import subprocess
 import sys
 import tempfile
 import time
+import tracemalloc
 import unittest
+from fractions import Fraction
 from unittest import mock
 
 import _common  # noqa: F401
@@ -807,6 +809,51 @@ class TokenSignature(unittest.TestCase):
         for cut in (b"\x30\x81", b"\x30\x82\x01", b"\x30\x03\x30\x81"):
             self.assertIsNotNone(O.weak_token_signature(cut, at=AT), cut.hex())
 
+    def test_what_a_reader_keeps_is_bounded(self):
+        """0.10.0, rule 8: 65536 elements at one level and 128 octets of an identifier are read, one more is not; the
+        memory of a large token stays under a bound. On 0.9.1 a token of 1 MiB of elements of 2 octets took 37 MiB and
+        one of 16 MiB 595 MiB; an identifier of one arc took a time growing with its square, 2.8 s at 128 KiB"""
+        self.assertEqual((O.DER_ITEMS, O.OID_OCTETS), (65536, 128))
+        self.assertEqual(len(O._der_items(b"\x05\x00" * 65536)), 65536)
+        with self.assertRaises(ValueError):
+            O._der_items(b"\x05\x00" * 65537)
+        self.assertEqual(O._oid(b"\x2a" + b"\x01" * 127), "1.2" + ".1" * 127)
+        for long in (b"\x2a" + b"\x01" * 128, b"\xff" * 128 + b"\x01"):
+            with self.assertRaises(ValueError):
+                O._oid(long)
+        self.assertEqual(O._oid(b"\xff" * 127 + b"\x01"), "2.%d" % (int("1" * 889, 2) * 128 + 1 - 80))
+        good = "608648016503040201"
+        self.assertIn("the algorithm 1.2.1.1", O.weak_token_signature(_reply("2a" + "01" * 127), at=AT))
+        self.assertEqual(O.weak_token_signature(_reply("2a" + "01" * 128), at=AT), "the token's SignerInfo is not read")
+
+        def si(more):
+            alg = _tlv(0x30, _tlv(0x06, bytes.fromhex(good)) + more)
+            return _tlv(0x30, _tlv(0x02, b"\x01") + _tlv(0x80, b"\x01") + alg + more)
+
+        def token(sis, certs=b""):
+            sd = _tlv(0x30, _tlv(0x02, b"\x03") + _tlv(0x31, b"") + _tlv(0x30, b"") + _tlv(0xA0, certs) + _tlv(0x31, sis))
+            return _tlv(0x30, _tlv(0x30, _tlv(0x02, b"\x00")) + _tlv(0x30, _tlv(0x06, b"\x2a") + _tlv(0xA0, sd)))
+        self.assertIsNone(O.weak_token_signature(token(si(b"\x05\x00" * 65533)), at=AT))
+        self.assertEqual(O.weak_token_signature(token(si(b"\x05\x00" * 65534)), at=AT), "the token's SignerInfo is not read")
+        self.assertIsNone(O.token_with_admitted_certificates(token(si(b""), b"\x05\x00" * 65537), at=AT))
+        self.assertEqual(O.token_with_admitted_certificates(token(si(b""), b"\x05\x00" * 65536), at=AT)[1],
+                         ["not_read"] * 65536)
+        oid_key = _cert_der(_spki("1.2.3", b"\x01"))
+        self.assertEqual(O.path_key_problem([oid_key], at=AT)[0], "weak_key")
+        huge = _cert_der(_tlv(0x30, _tlv(0x30, _tlv(0x06, b"\x2a" * 129)) + _tlv(0x03, b"\x00\x01")))
+        self.assertEqual(O.path_key_problem([huge], at=AT)[0], "not_read")
+        for name, reply in (("elements", token(si(b"\x05\x00" * (1 << 20)))), ("identifier", _reply("2a" * (1 << 21))),
+                            ("one arc", _reply("ff" * (1 << 21) + "01")),
+                            ("certificates", token(si(b""), b"\x05\x00" * (1 << 20)))):
+            for f in (O.weak_token_signature, O.token_with_admitted_certificates):
+                tracemalloc.start()
+                try:
+                    f(reply, at=AT)
+                    peak = tracemalloc.get_traced_memory()[1]
+                finally:
+                    tracemalloc.stop()
+                self.assertLess(peak, 10 * len(reply), (name, f.__name__))   # each about 2 MiB: 35 times and more on 0.9.1
+
     def test_a_rejection_without_a_token_is_left_to_its_status(self):
         self.assertIsNone(O.weak_token_signature(_tlv(0x30, _tlv(0x30, _tlv(0x02, b"\x02"))), at=AT))
 
@@ -1094,6 +1141,63 @@ class PathKeys(unittest.TestCase):
             self.assertEqual(got and got[0], want, (n.bit_length(), e))
         self.assertEqual(_rsa_n(8192).bit_length(), 8192)
         self.assertEqual(O.RSA_MAX_BITS, 8192)
+
+    def test_the_reason_names_the_exponent(self):
+        """0.10.0: weak_key as before (a work runs its second check on that word alone), and the message says exponent"""
+        says = "its key is not admitted (its RSA exponent is not over 2^16 and under 2^256; %s)" % O.ADMITTED
+        for e in (3, 17, 43147, 65535, 2 ** 256 + 1, 2 ** 4096 + 1):   # 3 and 43147: roots of Debian ca-certificates
+            for oid, params in (("1.2.840.113549.1.1.1", NULL), ("1.2.840.113549.1.1.10", b"")):
+                for bits in (2048, 1024):
+                    der = _cert_der(_spki(oid, _rsa_key(bits, e), params))
+                    self.assertEqual(O.path_key_problem([der], at=AT), ("weak_key", "certificate 0 of the path: " + says), e)
+                    pem = b"-----BEGIN CERTIFICATE-----\n" + base64.b64encode(der) + b"\n-----END CERTIFICATE-----\n"
+                    self.assertEqual(O.admitted_certificates(pem, at=AT), (b"", ["weak_key"]))
+        for name in ("RSA 1024", "RSA without NULL", "secp256k1", "RSA negative exponent"):   # another cause: not named
+            self.assertEqual(O.path_key_problem([_cert_der(self.WEAK[name])], at=AT),
+                             ("weak_key", "certificate 0 of the path: its key is not admitted (%s)" % O.ADMITTED), name)
+        self.assertEqual(O.KEY_REASONS, ("weak_key", "not_read", "eddsa_point", "rsa_key"))
+
+    def test_an_rsa_key_alone(self):
+        """0.10.0: rsa_key_problem answers for (n, e) as path_key_problem does for a certificate of that key"""
+        rng = random.Random(20261226)
+        moduli = [n for n, _, _ in self.RSA_REFUSED.values()] + [_rsa_n(b) for b in (
+            1023, 1024, 1899, 1900, 2048, 2999, 3000, 3072, 8192, 8193)] + [0, 1, 2, 3, 757, 757 ** 2, M127, 1 << 80000 | 1]
+        moduli += [rng.getrandbits(b) | 1 << (b - 1) for b in range(1, 600, 7)]
+        exponents = [0, 1, 2, 3, 43147, 65535, 65536, 65537, 65539, 2 ** 256 - 1, 2 ** 256, 2 ** 256 + 1, 1 << 80000,
+                     1 << 80000 | 1]
+        seen = set()
+        for n, e in itertools.product(moduli, exponents):
+            der = _cert_der(_spki("1.2.840.113549.1.1.1", _rsa_key(0, e, n), NULL))
+            for at in ("1970-01-01", "2019-09-30", "2019-10-01", "2028-12-31", "2029-01-01"):
+                got = O.rsa_key_problem(n, e, at=at)
+                path = O.path_key_problem([der], at=at)
+                self.assertEqual(got and (got[0], "certificate 0 of the path: " + got[1]), path, (n.bit_length(), e, at))
+                seen.add(got and got[0])
+        self.assertEqual(seen, {None, "weak_key", "rsa_key"})
+        p = _prime(2048, rng)   # the case of a JWK: anyone computes the private exponent of a prime modulus
+        d = pow(65537, -1, p - 1)
+        self.assertEqual(pow(pow(12345, d, p), 65537, p), 12345)
+        self.assertEqual(O.rsa_key_problem(p, 65537, at=AT), ("rsa_key", "its RSA key is refused (modulus_not_composite)"))
+        self.assertIsNone(O.rsa_key_problem(_prime(1024, rng) * _prime(1025, rng), 65537, at=AT))   # the control
+        for n, e in ((-5, 65537), (_rsa_n(2048), -3), (-1, -1), (-_rsa_n(2048), 65537), (0, -1), (-(1 << 80000), 3)):
+            self.assertEqual(O.rsa_key_problem(n, e, at=AT), O.NOT_READ, e)
+        good = _rsa_n(2048)
+        for other in (True, False, None, 65537.0, "65537", b"\x01\x00\x01", [65537], Fraction(65537), eo):
+            with self.assertRaises(TypeError, msg=repr(other)):
+                O.rsa_key_problem(good, other, at=AT)
+            with self.assertRaises(TypeError, msg=repr(other)):
+                O.rsa_key_problem(other, 65537, at=AT)
+        for at in ("2026-13-01", "", "2026-1-1", "1969-12-31"):
+            with self.assertRaises(ValueError, msg=at):
+                O.rsa_key_problem(good, 65537, at=at)
+        with self.assertRaises(TypeError):
+            O.rsa_key_problem(good, 65537)        # the day is never assumed
+        with self.assertRaises(TypeError):
+            O.rsa_key_problem(good, 65537, AT)    # by name only
+        with mock.patch.object(O, "_modulus_problem", side_effect=AssertionError("tested")):   # no work over the bound
+            self.assertEqual(O.rsa_key_problem(1 << 10 ** 7 | 1, 65537, at=AT)[1],
+                             "its RSA key is refused (modulus_too_large)")
+            self.assertEqual(O.rsa_key_problem(good, 1 << 10 ** 7, at=AT)[1], "its RSA key is refused (exponent_even)")
 
     def test_rsa_sign_cache_and_work(self):
         """0.9.0 (review of d221463): an INTEGER written without its leading zero octet is read without a sign, as

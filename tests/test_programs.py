@@ -74,7 +74,7 @@ class NeverTheProgramOfTheCurrentFolder(_InTmp):
             path = os.pathsep + nox + os.pathsep + path
         os.chdir(here)
         with mock.patch.dict(os.environ, {"PATH": path}):
-            planted = shutil.which("openssl")
+            planted = shutil.which("openssl")   # classe-ok: C147 the control: the planted one IS found
             self.assertFalse(os.path.isabs(planted), planted)   # positive control: shutil.which names the planted one
             self.assertEqual(os.path.normcase(which_absolute("openssl")), os.path.normcase(good))
         with mock.patch.dict(os.environ, {"PATH": os.path.join(self.d, "nobody") if os.name == "nt" else os.pathsep}):

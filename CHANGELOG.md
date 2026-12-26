@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.10.0 (2026-12-26)
+
+- `nucleo/openssl.py`, `rsa_key_problem(n, e, at=)`: rule 6 of "A check by openssl" in README.md for an RSA key that is
+  not in a certificate (a JWK, a PEM public key). The rule was reached only through the DER of a certificate, and a work
+  that verifies RS256 under a JWK had no way to refuse a key whose modulus is a prime, under which anyone computes the
+  private exponent. The same code, reasons and messages as `path_key_problem` (`_rsa_key`, now called by both); n or e not an
+  int, or a bool: `TypeError`; negative: `not_read`. Test: `test_an_rsa_key_alone` (each modulus and exponent of the
+  table on five days, against the answer for a certificate of the same key).
+- The message of a `weak_key` for an RSA exponent outside 2^16 < e < 2^256 names it: "its key is not admitted (its RSA
+  exponent is not over 2^16 and under 2^256; RSA of 3000 bits ...)". Three RSA-2048 roots of Debian ca-certificates
+  20250419 have e = 3, 3 and 43147, and the message listed the sizes alone. The reason stays `weak_key`, and the lists
+  of `admitted_certificates` and `token_with_admitted_certificates` are unchanged: works run a second check on that word
+  alone. On that file 0.9.1 and 0.10.0 give the same reasons on 2026-12-26 and 2029-01-01, and three messages differ.
+  Test: `test_the_reason_names_the_exponent`.
+- `token_time(reply)`, `TokenTime`, `TokenTimeRefused`, `TIME_REASONS`: rule 7 of "A check by openssl", new. genTime and
+  accuracy of a RFC 3161 token (section 2.4.2) and the interval between them, in whole microseconds; an accuracy not
+  stated is None, never 0; a form that is not DER, or millis or micros outside 1 to 999, is refused. Compared on
+  2026-12-26 with `openssl ts -reply -text` (OpenSSL 3.0.22) on the 1254 distinct token files of this machine, most of
+  them made by tests: 1248 read by both with the same time and accuracy (935 state no accuracy); 5 read by neither;
+  one, a reply whose status is a rejection and that holds a token, is refused by openssl for its status and read here,
+  as the rule says. Tests: `tests/test_token_time.py`.
+- Security, rule 8 of "A check by openssl", new: `DER_ITEMS` = 65536 elements at one level and `OID_OCTETS` = 128 octets
+  of an object identifier are read, no more. `weak_token_signature` runs before any signature is checked, and on 0.9.1
+  a token of 16 MiB filled with elements of 2 octets took a peak of 595 MiB, and an identifier of one arc a time growing
+  with the square of its length (2.8 s at 128 KiB); now 84 MiB and under 0.01 s. Verdicts change only for such bytes: they
+  are not read (`not_read` for a key whose algorithm identifier is over 128 octets, `weak_key` before). Test:
+  `test_what_a_reader_keeps_is_bounded`.
+- `fonti.py` reads the answer of a source with `json_loads_bounded` (512 levels on every Python) in place of `json.loads`.
+- `SOURCES.json` pins the status of RFC 3161 and RFC 5816 (rfc-editor.org, read on 2026-12-26).
+
 ## 0.9.1 (2026-12-25)
 
 - Security, rule 6 of "A check by openssl" in README.md: the point check of an Ed25519 or Ed448 key, added in 0.9.0,

@@ -51,6 +51,20 @@
       "why": "the composite names of nucleo/registry.py"
     },
     {
+      "id": "rfc-3161-status",
+      "kind": "url-sha256",
+      "ref": "https://www.rfc-editor.org/rfc/rfc3161.json",
+      "pinned": "a9c13e8e5bf07bddf984772d9f34aa57f7f378ca38c7cbc66e983afea5bd339a",
+      "why": "rule 7, genTime and accuracy (0.10.0), section 2.4.2: obsoleted_by is empty, updated_by is RFC 5816"
+    },
+    {
+      "id": "rfc-5816-status",
+      "kind": "url-sha256",
+      "ref": "https://www.rfc-editor.org/rfc/rfc5816.json",
+      "pinned": "267221d5eb598caa0b2a5f3df1376bc0705fde143840f7dce631778e7a03c659",
+      "why": "rule 7: the update of RFC 3161 leaves genTime and accuracy as they are; updated_by is empty"
+    },
+    {
       "id": "nist-sp-800-89",
       "kind": "url-sha256",
       "ref": "https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-89.pdf",
