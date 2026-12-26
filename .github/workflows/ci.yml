@@ -26,7 +26,9 @@ jobs:
     runs-on: ${{ matrix.image || matrix.os == 'ubuntu' && (matrix.python-version == '3.9' && 'ubuntu-24.04' || 'ubuntu-latest') || format('{0}-latest', matrix.os) }}   # 3.9 has no build for ubuntu-26.04
     strategy:
       fail-fast: false
-      max-parallel: 5   # at most five macOS jobs at a time on the account (docs.github.com/en/actions/reference/limits)
+      # five jobs of this matrix at a time, of any system: an account runs five macOS jobs at once
+      # (docs.github.com/en/actions/reference/limits), and other runs of the account share them
+      max-parallel: 5
       matrix:
         os: [ubuntu, macos, windows]
         python-version: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
