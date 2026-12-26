@@ -3,6 +3,7 @@
 """README.md, "A check by openssl", with the openssl of the system, and an openssl written here that fails as asked."""
 import base64
 import datetime
+import functools
 import hashlib
 import itertools
 import math
@@ -1257,6 +1258,11 @@ class PathKeys(unittest.TestCase):
         """0.9.1: each Ed25519 key takes 1 of RSA_WORK and each Ed448 key 4, so one token holds at most 1024 and 256 of
         them (an eighth), and the next is not_read; before, 1000 copies of one Ed448 certificate took 10.3 s"""
         self.assertEqual(O.EDDSA_WORK, {"1.3.101.112": 1, "1.3.101.113": 4})
+        # the point check of a key is run once and its answer kept: the bounds are counts of keys, and the same few keys
+        # 40000 times took over 300 s on a macOS runner on Intel with Python 3.9
+        once = mock.patch.dict(O._POINT, {o: (name, functools.lru_cache(None)(f)) for o, (name, f) in O._POINT.items()})
+        once.start()
+        self.addCleanup(once.stop)
 
         def reply(certs):
             sd = (_tlv(0x02, b"\x03") + _tlv(0x31, b"") + _tlv(0x30, b"") + _tlv(0xA0, b"".join(certs))
