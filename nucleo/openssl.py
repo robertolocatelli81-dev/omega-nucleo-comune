@@ -6,8 +6,8 @@ Unified from ap2-evidence-pack `_run_openssl`, `_crashed`, `_anchors_above` (com
 `_tsa_keyid.anchors_above` (dac3d5b) and agent-payment-chain `apc_registry._signing_cas` (498b715); DIFFERENZE.md.
 The keys of a path (rule 6, 0.8.0): after pq-scitt `_problema_chiave` (df7d15e), read here from the DER; an EdDSA key is
 a point of the subgroup of order L (0.9.0), by ed25519_order and ed448_order; an RSA key passes the tests of NIST
-SP 800-89 5.3.3 (0.9.0). `token_time` (rule 7, 0.10.0): after pq-scitt `_accuratezza`, `_tstinfo` and omega-sigillo-strati
-`_read`."""
+SP 800-89 5.3.3 (0.9.0). `token_time` (rule 7, 0.10.0): after pq-scitt `_accuratezza`, `_tempo`, `_tstinfo` and
+omega-sigillo-strati `_read`."""
 import base64
 import binascii
 import datetime
@@ -209,7 +209,9 @@ def token_time(reply: bytes) -> TokenTime:
     genTime + accuracy; TokenTimeRefused otherwise. A claim of the token until openssl has verified it."""
     try:
         top, = _der_items(bytes(memoryview(reply)))
-        _, *token = _inside(top, 0x30)
+        status, *token = _inside(top, 0x30)
+        if _inside(status, 0x30)[0][0] != 0x02:
+            raise ValueError("not a PKIStatusInfo")   # its value is openssl's to judge
         if token:
             token, = token
             kind, content = _inside(token, 0x30)

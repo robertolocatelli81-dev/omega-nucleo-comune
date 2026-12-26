@@ -461,7 +461,8 @@ it after reading), floats as Python floats.
    TimeStampResp (RFC 3161 §2.4.2) and gives `TokenTime(gen_time, accuracy, earliest, latest)`, whole microseconds
    since 1970-01-01T00:00:00Z (int, no float); else `TokenTimeRefused`, a `ValueError` whose `reason` is one of
    `TIME_REASONS`: `no_token`, `not_read`, `gen_time`, `accuracy`. It is what the token says, a claim until openssl has
-   verified the token; the status of the reply is openssl's to judge.
+   verified the token. The reply begins with its PKIStatusInfo, a SEQUENCE whose first element is an INTEGER, else
+   `not_read`; the value of that status is openssl's to judge.
    - accuracy absent: "not stated". `accuracy`, `earliest` and `latest` are None, never 0: "When the accuracy optional
      field is not present, then the accuracy may be available through other means, e.g., the TSAPolicyId". A work that
      needs a bound then takes it from the policy, or says that there is none.
@@ -489,9 +490,11 @@ it after reading), floats as Python floats.
    `omega-renewal/1` included) never meets the first bound. Measured on 2026-12-26 (Python 3.11,
    `tracemalloc`, `weak_token_signature`): on 0.9.1 a token of 1.0 MiB filled with elements of 2 octets took a peak of 37
    MiB and one of 16 MiB 595 MiB, an identifier of 1.0 MiB 82 MiB, and an identifier of one arc 2.8 s at 128 KiB, a
-   time growing with the square of its length; now 8.9 MiB, 84 MiB, 7.0 MiB and under 0.01 s. What is left is about
-   five times the size of the token (each level is a copy of its bytes): the size of a token is the work's to bound,
-   and at the 64 KiB of `omega-renewal/1` the peak is 2.2 MiB with or without this rule.
+   time growing with the square of its length; now 8.9 MiB, 84 MiB, 7.0 MiB and under 0.01 s. What is left grows
+   with the size of the token, each level read being a copy of its bytes: on tokens of 16 MiB inside the bounds, a peak
+   of 5 to 6 times the size in `weak_token_signature`, 7 times in `token_with_admitted_certificates` and 8 times in
+   `token_time` (128 MiB, a genTime of 16 MiB). The size of a token is the work's to bound, and at the 64 KiB of
+   `omega-renewal/1` the peak is 2.2 MiB with or without this rule.
 
 ## Sources that move (rule of version 0.3.0)
 
@@ -607,7 +610,8 @@ Where each function comes from and what changed: DIFFERENZE.md.
 
 - `openssl.rsa_key_problem(n, e, at=)`: rule 6 of "A check by openssl" for an RSA key that is not in a certificate. A
   work that verifies RS256 under a JWK or a PEM key had no way to it: under a prime modulus anyone signs.
-- The message of a `weak_key` for the exponent names the exponent. No reason changes, so no answer of a work does.
+- The message of a `weak_key` for the exponent names the exponent. No reason changes, so no verdict of a work does; a
+  work that shows the message of `path_key_problem` to its user shows the new words for such a key.
 - `openssl.token_time(reply)`: genTime and accuracy of a RFC 3161 token as exact whole microseconds, and the interval
   between them; accuracy not stated is None, not zero (rule 7).
 - Security: rule 8. The memory and the time a DER reader takes on a large hostile token have a bound.

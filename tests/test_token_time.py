@@ -212,6 +212,14 @@ class TokenTime(unittest.TestCase):
                 self.refused(tagged(tags[:i] + [other] + tags[i + 1:]), "not_read", (i, other))
         for status in (b"\x00", b"\x02"):
             self.refused(reply(info, token=False, status=status), "no_token")
+        token = tlv(*O._der_items(O._der_items(good)[0][1])[1])
+        for status in (integer(0), tlv(0x31, integer(0)), tlv(0x30, b""), tlv(0x30, tlv(0x0C, b"x")), tlv(0x04, b""),
+                       tlv(0x30, integer(0) + b"\x00")):   # not a PKIStatusInfo: with a token and without
+            self.refused(tlv(0x30, status + token), "not_read", status.hex())
+            self.refused(tlv(0x30, status), "not_read", status.hex())
+        rejected = tlv(0x30, integer(2) + tlv(0x30, tlv(0x0C, b"x")) + tlv(0x03, b"\x00"))   # the value: openssl judges it
+        self.assertEqual(O.token_time(tlv(0x30, rejected + token)), O.token_time(good))
+        self.refused(tlv(0x30, rejected), "no_token")
         for cut in range(len(good)):                     # cut or an octet changed anywhere: an answer or a refusal
             self.refused(good[:cut], "not_read", cut)
             for x in (0x00, 0x01, 0x30, 0x7F, 0x80, 0xFF):

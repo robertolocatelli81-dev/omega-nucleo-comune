@@ -16,11 +16,12 @@
   Test: `test_the_reason_names_the_exponent`.
 - `token_time(reply)`, `TokenTime`, `TokenTimeRefused`, `TIME_REASONS`: rule 7 of "A check by openssl", new. genTime and
   accuracy of a RFC 3161 token (section 2.4.2) and the interval between them, in whole microseconds; an accuracy not
-  stated is None, never 0; a form that is not DER, or millis or micros outside 1 to 999, is refused. Compared on
-  2026-12-26 with `openssl ts -reply -text` (OpenSSL 3.0.22) on the 1254 distinct token files of this machine, most of
-  them made by tests: 1248 read by both with the same time and accuracy (935 state no accuracy); 5 read by neither;
-  one, a reply whose status is a rejection and that holds a token, is refused by openssl for its status and read here,
-  as the rule says. Tests: `tests/test_token_time.py`.
+  stated is None, never 0; a form that is not DER, or millis or micros outside 1 to 999, is refused; so is a reply
+  that does not begin with a PKIStatusInfo. Compared on 2026-12-26 with `openssl ts -reply -text` (OpenSSL 3.0.22) on
+  the files named `*.tsr` or `*.tst` under the home folder and the temporary folder of this machine, most of them made
+  by tests (a set that moves while tests run: 1316 distinct when copied): 1271 read by both, each with the same time
+  and accuracy (935 state no accuracy); 44 read by neither; one, a reply whose status is a rejection and that holds a
+  token, is refused by openssl for its status and read here, as the rule says. Tests: `tests/test_token_time.py`.
 - Security, rule 8 of "A check by openssl", new: `DER_ITEMS` = 65536 elements at one level and `OID_OCTETS` = 128 octets
   of an object identifier are read, no more. `weak_token_signature` runs before any signature is checked, and on 0.9.1
   a token of 16 MiB filled with elements of 2 octets took a peak of 595 MiB, and an identifier of one arc a time growing
