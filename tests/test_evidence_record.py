@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (C) 2026 Roberto Locatelli
 """README.md, "Evidence records": records built here from the text of RFC 4998, with time-stamps that are only read, not
-signed: `Clock` stands for the check of a token and knows by heart those it made. test_rfc3161.py. has the ones of openssl."""
+signed: `Clock` stands for the check of a token and knows by heart those it made.
+test_rfc3161.py has the ones of openssl."""
 import hashlib
 import itertools
 import random
