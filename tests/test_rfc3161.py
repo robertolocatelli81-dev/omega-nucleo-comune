@@ -351,6 +351,11 @@ class Check(Tokens):
             both = many._replace(attributes={T._ESS_V2: [ids], T._ESS: v1(*named)})
             with mock.patch.object(T, "_read", return_value=both):
                 self.assertEqual(T.token_problem(on, path[0], path[2:], path[:2], whole), want)
+        # the limit is on the identifiers: the same issuer nine times is refused, eight times it is not
+        for times, want in ((8, None), (9, "named_certificate")):
+            again = many._replace(attributes={T._ESS: v1(path[0], *[path[1]] * times)})
+            with mock.patch.object(T, "_read", return_value=again):
+                self.assertEqual(T.token_problem(on, path[0], path[2:], path[:2], whole), want, times)
         # a certificate of version 1 has no [0] before its serial number
         (_, cert), = O._der_items(path[1])
         (_, tbs), *rest = O._der_items(cert)

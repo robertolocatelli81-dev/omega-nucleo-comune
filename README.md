@@ -546,7 +546,8 @@ it after reading), floats as Python floats.
      2. **every certificate named is on that path,** the anchor included. This is NOT in the RFC: it is a rule chosen here,
         what erratum 6566 of RFC 5035 proposes (held for document update, so not in force) and what `ts -verify` does
         (3.0.22: "ess cert id not found"). An attribute certificate, which the RFC lets a token name, is on no path, and is
-        refused. More than 8 certificates in one attribute are refused.
+        refused. **At most 8 identifiers after the signer's in one attribute** (`MAX_NAMED`), a repeated one counted each
+        time: a limit chosen here, not of the RFC, and more are refused also when each names a certificate of the path.
      The path is looked for among the certificates the token names, and may end in any of the anchors: an anchor may also be
      in the middle of it. `ts -verify` builds one without looking at the names and
      then compares, so with two certificates of one issuer it can refuse, by their order, a token this rule takes.
