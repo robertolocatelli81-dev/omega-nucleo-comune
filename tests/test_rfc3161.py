@@ -363,6 +363,8 @@ class Check(Tokens):
         gap = self.token(certs=("root",), more=chain)      # the intermediate is not named: only an anchor may be left out
         self.assertIsNone(T.token_problem(gap, path[0], path[1:2], path, chain_to))
         self.assertEqual(T.token_problem(gap, path[0], path[:1], path, chain_to), NAMED)
+        for anchors in itertools.permutations(path[1:3]):   # the named root is an anchor too: it takes nothing away
+            self.assertIsNone(T.token_problem(gap, path[0], anchors, path, chain_to))
         # the limit is on the identifiers: the same issuer nine times is refused, eight times it is not
         for times, want in ((8, None), (9, "named_certificate")):
             again = many._replace(attributes={T._ESS: v1(path[0], *[path[1]] * times)})

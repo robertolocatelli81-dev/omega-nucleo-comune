@@ -556,8 +556,11 @@ it after reading), floats as Python floats.
      certificate signed by the next one, validity, purpose, admitted keys), and has to need every certificate the token
      names. The same subject is not enough, nor is being in the token. When the certificate is neither in the token nor
      given by the caller (`others`, `anchors`) nothing can be proven of it, and the token is refused: 331 of the 332 tokens
-     below carry every certificate they name.
-     `ts -verify` builds one path without looking at the names and then compares, so with two certificates of one issuer it can refuse, by their order, a token this rule takes.
+     below carry every certificate they name. The named certificate may be an anchor itself. **An anchor, or another
+     certificate, that is not named and has the subject of one that is** (a cross-certificate, a root made again with the same
+     key) is not used: it would be another way up, and would hide that the named one is on none.
+     `ts -verify` builds one path without looking at the names and then compares, so with two certificates of one issuer it
+     can refuse, by their order, a token this rule takes.
    `signer`, `anchors` and `others` are certificates in DER, `others` those a path may go through, and
    `stands(tops, below)` answers whether a valid path ends in one of `tops` going through `below` alone, both parts of what
    was given; it is asked only when the token names more than its signer.
