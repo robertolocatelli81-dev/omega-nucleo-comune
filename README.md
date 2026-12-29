@@ -12,7 +12,7 @@ Version 0.11.0. Standard library only (PyNaCl 1.6.2 or later, when installed, ma
 | `nucleo/files.py` | `create_exclusive`, `create_private`, `private_tmpdir`: a random name, `O_CREAT\|O_EXCL\|O_NOFOLLOW`, at most 64 tries and only on a name already taken; on Windows the access list of the owner alone, and a name the system reserves is refused; `read_regular(path, limit)` (0.7.0): the bytes of a regular file of at most `limit` bytes, a FIFO, a device or a folder refused without blocking, a file whose size or modification time changes while read refused (`ReadRefused`) |
 | `nucleo/jsonio.py` | `json_loads_strict(s, max_depth=512)`: the loader for data from outside, under the rule "Strict JSON" below; `json_loads_bounded(s, max_depth=512)`: nesting refused by a linear scan before the parser, the same bound on every Python, every encoding json.loads reads and wherever the caller stands in its stack (no other rule: duplicates, NaN, a BOM in bytes pass as in json.loads) |
 | `nucleo/openssl.py` | `run_openssl(args, env=, timeout=)`: openssl's answer, or `NotRun`; `anchors_above(...)`; `CHAIN`: the options of a chain check (`LOOSE`, 0.8.0: rule 2 alone, for certificates rule 6 has judged); `weak_token_signature(reply, at=)`, `SIGNER_DIGESTS` (0.5.0; `at` and the day of the digests of 224 bits, 0.8.0); `path_key_problem(certs, at=)`, `admitted_certificates(pem, at=)`, `token_with_admitted_certificates(reply, at=)`, `KEY_REASONS`, `ADMITTED` (0.8.0; the reasons `eddsa_point` and `rsa_key`, `RSA_MAX_BITS` and `RSA_WORK`, 0.9.0; `EDDSA_WORK`, 0.9.1); `rsa_key_problem(n, e, at=)` (0.10.0): rule 6 for an RSA key that is not in a certificate; `token_time(reply)`, `TokenTime`, `TokenTimeRefused`, `TIME_REASONS` (0.10.0): the time a token states and its accuracy, rule 7; `token_imprint(reply)` (0.11.0): what it covers. Rule "A check by openssl" below |
-| `nucleo/rfc3161.py` | `token_check(anchors, env=, timeout=, untrusted=)` (0.11.0): a function that checks a RFC 3161 token (`token_of(reply)`: the one of an authority's reply) and answers `verified`, `violated` or `not_established` with a word on why, also for the tokens `openssl ts -verify` does not read. Rule 9 of "A check by openssl" below |
+| `nucleo/rfc3161.py` | `token_check(anchors, env=, timeout=, untrusted=)` (0.11.0): a function that checks a RFC 3161 token (`token_of(reply)`: the one of an authority's reply) and answers `verified`, `violated` or `not_established` with a word on why, also for the tokens `openssl ts -verify` does not read; `token_problem(token, signer, anchors, others, stands)`: the part of it for a work that verifies signature and path itself. Rules 9 and 10 of "A check by openssl" below |
 | `nucleo/evidence_record.py` | `verify_record(der, objects, check_token, now)`, `read_record(der)`, `next_imprint(...)`, `append_stamp(...)` (0.11.0): an EvidenceRecord of RFC 4998 in DER, of any tool: read, verified, made and renewed. Rule "Evidence records" below |
 | `nucleo/mldsa.py` | `mldsa_private_class(level)`: the private key class of `cryptography` for ML-DSA-44, -65 or -87 when the ALGORITHM is there, else None: the module `mldsa` can be there without it (the Linux wheel of 47.0.0) |
 | `nucleo/isolation.py` | `run_isolation_test(argv_a, argv_b, env=, rounds=2000, wrapper_a=, wrapper_b=)`, `play(ask_a, ask_b)`, `chsh_statistic(records)`: do two parties pass information while they answer? Rule "Isolation by CHSH" below |
@@ -512,21 +512,53 @@ it after reading), floats as Python floats.
      names the certificate the signature was checked with (RFC 3161 §2.4.2, RFC 5816), its issuer and serial number too when
      given; the field `tsa`, when there, is one of the names of that certificate, two directory names being compared as
      openssl does (white space and ASCII case do not count);
-   - the TSTInfo: genTime has the form of RFC 3161 §2.4.2 (rule 7; OpenSSL 3.0.22 takes one without seconds, 4.1.1 does
-     not); an extension that is critical is `not_read`, but qcStatements (ETSI EN 319 422), critical in 10 of the 73
-     time-stamps of the records of EU DSS;
+   - the TSTInfo: rule 7, and the first two points of rule 10, else `not_read`;
    - rules 5 and 6 on the day of `at`: the digests of the signature, the keys of signer, path and anchors;
    - `openssl verify -purpose timestampsign -attime at`: the path to one of `anchors`, each certificate valid at `at`, the
      signer's with timeStamping alone and critical; then rule 3. Without a path the word is `key` when a key rule 6
      leaves out is why, `path` when a weak key among `anchors` is of no path of the token (a file of many roots has some);
-   - a certificate that signingCertificate names after the signer's (RFC 2634 §5.4, RFC 5035 §4; in 35 of those 73) is one
-     of the path, as `ts -verify` asks: it is one given, and without it there is no path, else `signer_attributes`; more
-     than 8 of them are `signer_attributes`.
+   - the third point of rule 10, else `signer_attributes`.
    Everything but the two `violated` is `not_established`. `anchors` None: the answer is at best `no_trust_anchor`, and a
    false signature is still `violated`. A certificate of the token, or of `untrusted`, is never an anchor. Revocation is not
    checked. A token of one SignerInfo with signed attributes, in DER, is read; anything else is `not_read`. Chosen, not
    missed: a RSASSA-PSS signature over SHA-2 whose MGF1 is SHA-1 is taken (the digest that is signed is the one of rule 5);
    `timeout` bounds one run of openssl, and nothing bounds the time of a whole record, of up to 64 time-stamps.
+10. **Three things of a token that a good signature and a good path do not say** (0.11.0). A work that verifies the signature
+   and the path of a token in its own way calls `rfc3161.token_problem(token, signer, anchors, others, stands)`, `token` the
+   ContentInfo, and refuses the token when the answer is not None. It is the code of rule 9, not a second one. The answer
+   is `not_read`, or the first that is found of:
+   - `gen_time`: genTime has not the form of rule 7. "GeneralizedTime values MUST include seconds" and "The syntax is:
+     YYYYMMDDhhmmss[.s...]Z" (RFC 3161 §2.4.2). OpenSSL 3.0.22 takes one without seconds, without `Z` or with an offset
+     (`+0100`); 4.1.1 one with an offset.
+   - `critical_extension`: an extension of the TSTInfo is marked critical and is not qcStatements (ETSI EN 319 422 V1.1.1,
+     §9.1; critical in 10 of the 73 time-stamps of the records of EU DSS). **A choice made here, not the text of an RFC.**
+     RFC 3161 takes the form of its extensions from the certificate profile, today RFC 5280, whose §4.2 has a system
+     reject a CERTIFICATE with a critical extension it does not recognize; of a token, RFC 3161 §2.4.2 says that requesters
+     "are not mandated to understand the semantics of any extension". `ts -verify` takes such a token.
+   - `named_certificate`: signingCertificate or signingCertificateV2, each at most once and one at least, does not name the
+     signer first, or the certificates named after it do not agree with the path. When an attribute names more than the
+     signer, a valid path has to exist for which both hold:
+     1. **every issuer that is not an anchor is named.** RFC 5035 §3 (§5 for version 1): "If more than one certificate is
+        present, subsequent certificates limit the set of certificates that are used during validation"; with the signer
+        alone "there are no restrictions". The sentence has no MUST, and does not say whether the anchor is one of those
+        used: that the anchor may be left out is a reading made here. `ts -verify` does not ask this (3.0.22): it takes a
+        token that names some issuers and not all. The function `_limited` is the only place of this half.
+     2. **every certificate named is on that path,** the anchor included. This is NOT in the RFC: it is a rule chosen here,
+        what erratum 6566 of RFC 5035 proposes (held for document update, so not in force) and what `ts -verify` does
+        (3.0.22: "ess cert id not found"). An attribute certificate, which the RFC lets a token name, is on no path, and is
+        refused. More than 8 certificates in one attribute are refused.
+     The path is looked for among the certificates the token names, and may end in any of the anchors: an anchor may also be
+     in the middle of it. `ts -verify` builds one without looking at the names and
+     then compares, so with two certificates of one issuer it can refuse, by their order, a token this rule takes.
+   `signer`, `anchors` and `others` are certificates in DER, `others` those a path may go through, and
+   `stands(tops, below)` answers whether a valid path ends in one of `tops` going through `below` alone, both parts of what
+   was given; it is asked only when the token names more than its signer.
+   Measured on 2026-12-29 on the 1466 different tokens in the author's folders (those of public authorities and those
+   made for tests, of 59 signer names): none is refused by the first two points; 332 name more than the signer, 323 of them
+   have an anchor to try, and none of these is refused. None of the 323 has a partial list: the first half is tried on
+   tokens made for it alone.
+   Sources, read on 2026-12-29 on rfc-editor.org: RFC 3161 (updated by RFC 5816), RFC 5035 (updates RFC 2634; not updated)
+   and RFC 5280; none is obsoleted. `SOURCES.json` pins the status of RFC 3161, 5816 and 5035.
 
 ## Evidence records (rule of version 0.11.0)
 
@@ -712,6 +744,9 @@ Where each function comes from and what changed: DIFFERENZE.md.
 - `nucleo/rfc3161.py`, `token_check`: a RFC 3161 token checked step by step, also when `ts -verify` does not read it. Rule 9
   of "A check by openssl".
 - `openssl.token_imprint(reply)`: the messageImprint of a token. No answer of an earlier function changes.
+- `rfc3161.token_problem(token, signer, anchors, others, stands)`: rule 10 of "A check by openssl", for a work with its own
+  check of the signature and of the path: a genTime out of form, a critical extension that is not known, certificates
+  named by the token that do not agree with its path.
 - Before the release, after review (commit 9a77fd5 was not tagged): `token_check` answered `verified` for a token whose
   signingCertificate names, after the signer's, a certificate that is on no path, where `ts -verify` refuses it ("ess
   cert id not found"); for a genTime without seconds on OpenSSL 4.1.1; for a critical extension it does not know. A

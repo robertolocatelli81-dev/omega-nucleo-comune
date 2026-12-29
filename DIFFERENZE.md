@@ -439,7 +439,9 @@ dal controllo non fatto (`not_established`); legge anche signingCertificate (v1)
 non cerca un secondo percorso fra due intermedi con lo stesso nome (`another_path` di là): la risposta è allora `path`, cioè
 non stabilito, mai un falso valido. Come `ts -verify` (crypto/ess/ess_lib.c, OpenSSL 3.0.22 e 4.1.1), ogni certificato
 che signingCertificate nomina dopo quello del firmatario deve essere del percorso: qui si prova togliendolo (senza di lui
-non c'è percorso). **Più stretto di `ts -verify`:** genTime solo nella forma di RFC 3161 §2.4.2 su ogni OpenSSL;
+non c'è percorso), dopo aver tolto i certificati non nominati con lo stesso soggetto. In più (RFC 5035 §3, `_limited`), se
+i nomi sono più di uno ogni emittente che non è un'ancora deve essere nominato. `token_problem` è questa parte da sola, per
+i lavori che verificano firma e percorso a modo loro (regola 10). **Più stretto di `ts -verify`:** genTime solo nella forma di RFC 3161 §2.4.2 su ogni OpenSSL;
 un'estensione critica del TSTInfo che non è qcStatements non si legge (`ts -verify` la accetta).
 **Scelte dove il testo della RFC è aperto**, ognuna misurata sui 28 file: un primo elenco di un solo hash non si ri-hasha
 (ri-hasharlo non corrisponde a nessuna delle marche di quei file); nel rinnovo dell'albero H(d) e H(catene) si uniscono come

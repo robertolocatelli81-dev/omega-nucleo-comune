@@ -18,6 +18,12 @@
   (`test_keys_and_digests`, the rows after `k1`); `read_record` looks at the version before the shape (`test_shapes`).
 - The function `token_check` gives answers `not_read` for a hash name that is not in `OIDS` (`sha1`); it raised KeyError
   (`test_what_is_proven_false`). No record reaches it with such a name.
+- `rfc3161.token_problem(token, signer, anchors, others, stands)`, new: rule 10 of "A check by openssl", the part of
+  `token_check` for a work with its own check of the signature and the path (`test_token_problem`: each of three faults, and
+  every two and three of them). With it `token_check` changes in two points, both before any tag: a token that names more
+  than its signer has to name every issuer that is no anchor (`test_the_names_limit_the_path`; `ts -verify` does not ask
+  it), and one that names its chain passes also when a second certificate of a named intermediate is given
+  (`test_a_named_certificate_with_a_twin`; it was `signer_attributes`).
 - `rfc3161.token_of(reply)` and `openssl.token_imprint(reply)`, new. Inside `openssl.py`, a bound of rule 8 is now told apart from bytes that are not
   DER; the functions there answer as before.
 - `SOURCES.json` pins the folder of the records of EU DSS.

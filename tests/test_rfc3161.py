@@ -4,6 +4,7 @@
 them; and an evidence record whose time-stamps are real, "Evidence records"."""
 import base64
 import hashlib
+import itertools
 import os
 import subprocess
 import time
@@ -233,9 +234,139 @@ class Check(Tokens):
         with mock.patch.object(T, "_ders", side_effect=ValueError):   # a certificate that is not read is no path
             self.assertEqual(self.check(on), (NO, "signer_attributes"))
 
+    def test_a_named_certificate_with_a_twin(self):
+        """a second certificate of the intermediate (its name, its key) is another way up: the named one is still of a path.
+        `ts -verify` answers for the path it builds first, so by the order of the two"""
+        chain = "ess_cert_id_chain = yes\n"
+        self.cert("tsa2", "t2", "tsa", "sub", key="p256")
+        self.do("req", "-new", "-config", self.p("ext.cnf"), "-key", self.p("sub.key"), "-subj", "/CN=s", "-out",
+                self.p("sub2.csr"))
+        self.do("x509", "-req", "-in", self.p("sub2.csr"), "-CA", self.p("root.crt"), "-CAkey", self.p("root.key"),
+                "-set_serial", "77", "-days", "3650", "-extfile", self.p("ext.cnf"), "-extensions", "ca", "-out",
+                self.p("sub2.crt"))
+        for named, twin in (("sub", "sub2"), ("sub2", "sub")):
+            token = self.token(certs=(named, "root"), more=chain)
+            self.assertEqual(self.check(token), OK)
+            self.assertEqual(self.check(token, untrusted=(twin,)), OK)          # 29dfa79: signer_attributes
+        no = (NO, "signer_attributes")
+        # an intermediate that is an anchor too: the path that ends in it, and the longer one through it
+        up = self.token(certs=("sub", "root"), more=chain)
+        for a in itertools.permutations(("root", "sub")):
+            for token in (up, self.token(certs=("sub",), more=chain)):
+                self.assertTrue(self.by_ts(token, a))
+                self.assertEqual(self.check(token, a), OK)
+        both = self.token(certs=("sub", "sub2"), more=chain)                    # no path holds the two
+        self.assertFalse(self.by_ts(both))
+        # the root's key certified by another root: the same answer in every order of the anchors and of the certificates
+        self.cert("other", "x", "ca", key="p256")
+        self.do("req", "-new", "-config", self.p("ext.cnf"), "-key", self.p("root.key"), "-subj", "/CN=r", "-out",
+                self.p("c.csr"))
+        self.do("x509", "-req", "-in", self.p("c.csr"), "-CA", self.p("other.crt"), "-CAkey", self.p("other.key"),
+                "-set_serial", "78", "-days", "3650", "-extfile", self.p("ext.cnf"), "-extensions", "ca", "-out",
+                self.p("cross.crt"))
+        cross, strange = (self.token(certs=c, more=chain) for c in (("sub", "cross"), ("sub", "tsa2")))
+        for token, anchors, want in (
+                (both, ("root",), no), (cross, ("other",), OK), (cross, ("root", "other"), OK), (cross, ("root",), no),
+                (strange, ("root", "other"), no), (self.token(certs=("sub",), more=chain), ("root", "other"), OK)):
+            for a in itertools.permutations(anchors):
+                for u in itertools.permutations(("sub", "sub2", "cross")):
+                    self.assertEqual(self.check(token, a, untrusted=u), want, (a, u))
+
+    def test_the_names_limit_the_path(self):
+        """rule 10, the second half: when more than the signer is named, every issuer that is no anchor is. `ts -verify` does
+        not ask it: the one point where rule 10 refuses a token both versions of openssl take"""
+        self.cert("low", "l", "ca", "sub", key="p256", days="3650")
+        self.cert("tsa3", "t3", "tsa", "low", key="p256")
+        chain = "ess_cert_id_chain = yes\n"
+        for named, want in ((("low", "sub", "root"), OK), (("sub", "low"), OK), (("low",), (NO, "signer_attributes")),
+                            (("sub",), (NO, "signer_attributes")), (("root",), (NO, "signer_attributes"))):
+            token = self.token("tsa3", certs=named, more=chain)
+            self.assertEqual(self.check(token, untrusted=("low", "sub")), want, named)
+            with mock.patch.object(T, "_limited", lambda ids, others: list(others)):    # without this half
+                self.assertEqual(self.check(token, untrusted=("low", "sub")), OK, named)
+            ca, below = self.put("a.pem", self.pem("root")), self.put("b.pem", self.pem("low") + self.pem("sub"))
+            self.assertEqual(C.run(["ts", "-verify", *O.CHAIN, "-digest", IMPRINT.hex(), "-token_in", "-in",
+                                    self.put("t.tst", token), "-CAfile", ca, "-untrusted", below, "-attime",
+                                    str(self.now)]).returncode, 0, named)
+
+    def test_token_problem(self):
+        """rule 10 by itself, for a work with its own path: each fault alone, and every two and three of them"""
+        self.cert("other", "x", "ca", key="p256")
+        path = [self.der(c) for c in ("tsa", "sub", "root")]
+
+        def whole(tops, below):
+            return path[2] in tops and path[1] in below
+
+        def problem(token, given, stands):
+            return T.token_problem(token, path[0], given, [], stands)
+        chain = "ess_cert_id_chain = yes\n"
+        on, off = (self.token(certs=("sub", c), more=chain) for c in ("root", "other"))
+        critical = (0xA1, tlv(0x30, tlv(0x06, b"\x2a\x03") + b"\x01\x01\xff" + tlv(0x04, b"\x05\x00")))
+        faults = {"gen_time": lambda f: f[:4] + [(0x18, f[4][1][:12] + b"Z")] + f[5:],
+                  "critical_extension": lambda f: f + [critical]}
+        for time_ in (False, True):
+            for ext in (False, True):
+                for named in (False, True):
+                    def change(f, on=(time_, ext)):
+                        for use, fault in zip(on, faults.values()):
+                            f = fault(f) if use else f
+                        return f
+                    parts = T._read(off if named else on)
+                    token = off if named else on
+                    if time_ or ext:   # the signature is not looked at here: the TSTInfo is changed in its place
+                        was, now = (tlv(0x30, b"".join(O._tlv(*f) for f in g)) for g in (parts.tst, change(parts.tst)))
+                        a, b = next((a, b) for a, b, v in walk(token) if token[a] == 0x04 and token[v:b] == was)
+                        token = replace(token, a, b, tlv(0x04, now))
+                    want = ("gen_time" if time_ else "critical_extension" if ext else "named_certificate" if named else None)
+                    case = (time_, ext, named)
+                    for more in ([], [self.der("other")]):
+                        self.assertEqual(T.token_problem(token, path[0], path[2:], path[:2] + more, whole), want, case)
+                    self.assertEqual(problem(token, path[1:], whole), want, case)
+        self.assertEqual(problem(on, path[1:2], lambda tops, below: True), "named_certificate")   # no root here
+        self.assertEqual(problem(on, path, lambda tops, below: False), "named_certificate")
+        self.assertIsNone(T.token_problem(on, path[0], [b"\x30\x00", path[2]], path[:2], whole))   # not read: not named
+        # for a work whose paths may end in an intermediate that is an anchor: the longer path is the one all named
+        def early(tops, below):
+            return path[1] in tops or whole(tops, below)
+        self.assertIsNone(problem(on, path[1:], early))
+        self.assertIsNone(problem(on, path[:0:-1], early))
+        self.assertEqual(problem(on, path[1:2], early), "named_certificate")
+        self.assertEqual(problem(b"x", path, whole), "not_read")
+        alone = self.token(certs=())
+        self.assertIsNone(problem(alone, [], lambda tops, below: False))     # the signer alone: no path is asked
+        self.assertEqual(T.token_problem(alone, path[1], [], [], whole), "named_certificate")   # another signer
+        self.assertEqual(problem(self.cms(on, cades=False), path, whole), "named_certificate")
+        many = T._read(on)
+        ids = many.attributes[T._ESS_V2][0]
+        with mock.patch.object(T, "MAX_NAMED", 1):
+            self.assertEqual(problem(on, path, whole), "named_certificate")
+        with mock.patch.object(T, "_read", return_value=many._replace(attributes={T._ESS_V2: [ids, ids]})):
+            self.assertEqual(problem(on, path, whole), "named_certificate")
+        # the two attributes: one that names the signer alone limits nothing, and each other one limits the path by itself
+        def v1(*certs):
+            return [[(0x30, tlv(0x30, b"".join(tlv(0x30, tlv(0x04, hashlib.sha1(c, usedforsecurity=False).digest()))
+                                               for c in certs)))]]
+        for named, want in (((path[0],), None), (path, None), (path[:2], None), ((path[0], path[2]), "named_certificate"),
+                            ((path[1],), "named_certificate")):
+            both = many._replace(attributes={T._ESS_V2: [ids], T._ESS: v1(*named)})
+            with mock.patch.object(T, "_read", return_value=both):
+                self.assertEqual(T.token_problem(on, path[0], path[2:], path[:2], whole), want)
+        # a certificate of version 1 has no [0] before its serial number
+        (_, cert), = O._der_items(path[1])
+        (_, tbs), *rest = O._der_items(cert)
+        old = tlv(0x30, tlv(0x30, b"".join(O._tlv(*x) for x in O._der_items(tbs)[1:])) + b"".join(O._tlv(*x) for x in rest))
+        self.assertEqual(T._subject(old), T._subject(path[1]))
+        self.assertIsNotNone(T._subject(old))
+        self.assertEqual(set(T.PROBLEMS), {"not_read", "gen_time", "critical_extension", "named_certificate"})
+
+    def test_an_accuracy_out_of_form_is_not_of_rule_10(self):
+        token = self.again(self.token(), lambda f: f[:5] + [(0x30, tlv(0x80, b"\0"))] + [x for x in f[5:] if x[0] != 0x30])
+        self.assertIsNone(T.token_problem(token, self.der("tsa"), [], [], lambda tops, below: True))
+        self.assertEqual(self.check(token), (NO, "not_read"))
+
     def test_the_time_and_the_extensions_of_a_token(self):
         """genTime in the form of RFC 3161 2.4.2 (OpenSSL 3 takes one without seconds, OpenSSL 4 does not); a critical
-        extension of the TSTInfo that is not known is a refusal (RFC 3161 2.4.2, RFC 5280 4.2), qcStatements is known"""
+        extension of the TSTInfo that is not known is a refusal (rule 10), qcStatements is known"""
         token = self.token()
         self.assertEqual(self.check(self.again(token, lambda f: f)), OK)   # the control: signed again as it is
 
@@ -248,6 +379,7 @@ class Check(Tokens):
                 (lambda f: f[:4] + [(0x18, f[4][1][:14] + b".5Z")] + f[5:], OK),
                 (ext(b"\x2a\x03"), OK), (ext(b"\x2a\x03", true), (NO, "not_read")), (ext(qc, true), OK), (ext(qc), OK),
                 (ext(b"\x2a\x03", b"\x01\x01\x00"), OK), (ext(b"\x2a\x03", true, true), (NO, "not_read")),
+                (ext(qc, true, true), (NO, "not_read")),
                 (lambda f: f[:5], OK), (lambda f: ext(b"\x2a\x03", true)(f[:5]), (NO, "not_read")),   # right after genTime
                 (lambda f: f + [(0xA1, tlv(0x30, true + tlv(0x04, b"")))], (NO, "not_read"))):
             self.assertEqual(self.check(self.again(token, change)), want)

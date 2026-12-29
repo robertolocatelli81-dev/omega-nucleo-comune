@@ -65,6 +65,13 @@
       "why": "rule 7, genTime and accuracy (0.10.0), section 2.4.2: obsoleted_by is empty, updated_by is RFC 5816"
     },
     {
+      "id": "rfc-5035-status",
+      "kind": "url-sha256",
+      "ref": "https://www.rfc-editor.org/rfc/rfc5035.json",
+      "pinned": "3c531517cb12399686ee9ed42c99277460fea8bb255cfc966a048497b03c3cb6",
+      "why": "rule 10 of \"A check by openssl\": section 3, the certificates a token names; obsoleted_by and updated_by are empty"
+    },
+    {
       "id": "rfc-5816-status",
       "kind": "url-sha256",
       "ref": "https://www.rfc-editor.org/rfc/rfc5816.json",
