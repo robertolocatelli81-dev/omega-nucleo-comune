@@ -351,6 +351,18 @@ class Check(Tokens):
             both = many._replace(attributes={T._ESS_V2: [ids], T._ESS: v1(*named)})
             with mock.patch.object(T, "_read", return_value=both):
                 self.assertEqual(T.token_problem(on, path[0], path[2:], path[:2], whole), want)
+        # an anchor below the top: what is named above it is no part of the path used, and has to go on from it
+        NAMED = "named_certificate"
+
+        def chain_to(tops, below):   # a work whose paths may end anywhere, also in the signer
+            return path[0] in tops or path[1] in tops or path[2] in tops and path[1] in below
+        for anchors, others, want in (((path[1],), path, None), ((path[0],), path, None), ((path[1],), path[:2], NAMED),
+                                      ((path[0],), path[:2], NAMED), ((), path, NAMED)):
+            self.assertEqual(T.token_problem(on, path[0], anchors, others, chain_to), want)
+            self.assertEqual(T.token_problem(off, path[0], anchors, [*others, self.der("other")], chain_to), NAMED)
+        gap = self.token(certs=("root",), more=chain)      # the intermediate is not named: only an anchor may be left out
+        self.assertIsNone(T.token_problem(gap, path[0], path[1:2], path, chain_to))
+        self.assertEqual(T.token_problem(gap, path[0], path[:1], path, chain_to), NAMED)
         # the limit is on the identifiers: the same issuer nine times is refused, eight times it is not
         for times, want in ((8, None), (9, "named_certificate")):
             again = many._replace(attributes={T._ESS: v1(path[0], *[path[1]] * times)})
