@@ -280,7 +280,7 @@ class Check(Tokens):
                 ({T._ESS: ids(v1)}, None), ({T._ESS: ids(v2)}, no), ({T._ESS_V2: ids(v2)}, None), ({T._ESS_V2: ids(v1)}, no),
                 ({T._ESS: ids(sha512)}, no), ({T._ESS_V2: ids(tlv(0x30, tlv(0x06, b"\x2a\x03")) + v2)}, no),
                 ({T._ESS_V2: ids(v2, tlv(0x30, issuer + serial), b"\x05\x00")}, no),
-                ({T._ESS_V2: ids(sha512)}, None), ({T._ESS_V2: ids(sha512[:-1] + b"\0")}, no),
+                ({T._ESS_V2: ids(sha512)}, None), ({T._ESS_V2: ids(sha512[:-1] + bytes([sha512[-1] ^ 1]))}, no),
                 ({T._ESS_V2: ids(v2, tlv(0x30, issuer + serial))}, None),
                 ({T._ESS_V2: ids(v2, tlv(0x30, issuer + b"\x02\x01\x01"))}, no),
                 ({T._ESS_V2: ids(v2, tlv(0x30, tlv(0x30, tlv(0xA4, O._tlv(*tbs[5]))) + serial))}, no),
