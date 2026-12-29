@@ -549,11 +549,15 @@ it after reading), floats as Python floats.
         refused. **At most 8 identifiers after the signer's in one attribute** (`MAX_NAMED`), a repeated one counted each
         time: a limit chosen here, not of the RFC, and more are refused also when each names a certificate of the path.
      The path is looked for among the certificates the token names, and may end in any of the anchors: an anchor may also be
-     in the middle of it. With an anchor that is not the top of its authority (an intermediate, the signer itself), what the
-     token names above the anchor is not used, and agrees when the path goes on through the anchor up to it, each issuer
-     signing the one below. One that is named and not given cannot be followed: refused (331 of the 332 tokens below carry
-     every certificate they name). `ts -verify` builds one without looking at the names and
-     then compares, so with two certificates of one issuer it can refuse, by their order, a token this rule takes.
+     in the middle of it.
+     **A name above the anchor**, when the anchor is not the top of its authority (an intermediate, the signer itself). That
+     certificate is not used for trust, and its name agrees only when it is proven to be of the same chain: a path from the
+     signer that goes through an anchor and ends in the named certificate has to be valid by the caller's own check (each
+     certificate signed by the next one, validity, purpose, admitted keys), and has to need every certificate the token
+     names. The same subject is not enough, nor is being in the token. When the certificate is neither in the token nor
+     given by the caller (`others`, `anchors`) nothing can be proven of it, and the token is refused: 331 of the 332 tokens
+     below carry every certificate they name.
+     `ts -verify` builds one path without looking at the names and then compares, so with two certificates of one issuer it can refuse, by their order, a token this rule takes.
    `signer`, `anchors` and `others` are certificates in DER, `others` those a path may go through, and
    `stands(tops, below)` answers whether a valid path ends in one of `tops` going through `below` alone, both parts of what
    was given; it is asked only when the token names more than its signer.
