@@ -530,11 +530,16 @@ it after reading), floats as Python floats.
    - `gen_time`: genTime has not the form of rule 7. "GeneralizedTime values MUST include seconds" and "The syntax is:
      YYYYMMDDhhmmss[.s...]Z" (RFC 3161 §2.4.2). OpenSSL 3.0.22 takes one without seconds, without `Z` or with an offset
      (`+0100`); 4.1.1 one with an offset.
-   - `critical_extension`: an extension of the TSTInfo is marked critical and is not qcStatements (ETSI EN 319 422 V1.1.1,
-     §9.1; critical in 10 of the 73 time-stamps of the records of EU DSS). **A choice made here, not the text of an RFC.**
+   - `critical_extension`: an extension of the TSTInfo is marked critical and is not qcStatements. **A choice made here, not
+     the text of an RFC.**
      RFC 3161 takes the form of its extensions from the certificate profile, today RFC 5280, whose §4.2 has a system
      reject a CERTIFICATE with a critical extension it does not recognize; of a token, RFC 3161 §2.4.2 says that requesters
      "are not mandated to understand the semantics of any extension". `ts -verify` takes such a token.
+     **That a critical qcStatements is let through is also a choice made here, and no real case of it was found.** ETSI EN
+     319 422 V1.1.1 (2016-03) says of the response of a time-stamping server "no extension shall be marked as critical"
+     (§5.2.2), and "The extension qcStatements shall not be marked as critical" (§9.1). Of the 1466 tokens measured below,
+     25 have an extension in the TSTInfo, always qcStatements, and in none is it critical; 9 of them write `critical` with
+     its default value, FALSE, which DER leaves out, and such a token is taken.
    - `named_certificate`: signingCertificate or signingCertificateV2, each at most once and one at least, does not name the
      signer first, or the certificates named after it do not agree with the path. When an attribute names more than the
      signer, a valid path has to exist for which both hold:
