@@ -267,6 +267,8 @@ def token_check(anchors: Optional[bytes], *, env: Mapping[str, str], timeout: fl
         return VERIFIED, ""
 
     def check(token: bytes, name: str, imprint: bytes, at: int) -> Tuple[str, str]:
+        if name not in OIDS:   # not a hash of HASHES: nothing is compared, so nothing is proven false
+            return NOT_ESTABLISHED, "not_read"
         try:
             if _o.token_imprint(reply_of(token)) != (OIDS[name], imprint):
                 return VIOLATED, "imprint"

@@ -16,6 +16,8 @@
   genTime is read with `openssl.token_time`, and a critical extension of the TSTInfo other than qcStatements is `not_read`
   (`test_the_time_and_the_extensions_of_a_token`); without a path, a weak key that is of no path is `path` and not `key`
   (`test_keys_and_digests`, the rows after `k1`); `read_record` looks at the version before the shape (`test_shapes`).
+- The function `token_check` gives answers `not_read` for a hash name that is not in `OIDS` (`sha1`); it raised KeyError
+  (`test_what_is_proven_false`). No record reaches it with such a name.
 - `rfc3161.token_of(reply)` and `openssl.token_imprint(reply)`, new. Inside `openssl.py`, a bound of rule 8 is now told apart from bytes that are not
   DER; the functions there answer as before.
 - `SOURCES.json` pins the folder of the records of EU DSS.

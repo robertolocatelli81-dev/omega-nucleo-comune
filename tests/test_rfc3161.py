@@ -108,6 +108,8 @@ class Check(Tokens):
         token = self.token()
         self.assertEqual(self.check(token, imprint=b"\1" * 32), ("violated", "imprint"))
         self.assertEqual(self.check(token, name="sha3_256"), ("violated", "imprint"))
+        for name in ("sha1", "md5", "SHA256", ""):                        # not one of HASHES: nothing was compared
+            self.assertEqual(self.check(token, name=name), (NO, "not_read"), name)
         clock = token.index(b"\x18\x0f") + 15                             # a second of genTime
         for i in (clock, len(token) - 1):
             bad = token[:i] + bytes([token[i] ^ 1]) + token[i + 1:]

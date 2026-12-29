@@ -503,7 +503,8 @@ it after reading), floats as Python floats.
    among the revocation data (`crls`, RFC 5652 §10.2.1); with a signer named by subjectKeyIdentifier. The first two are in
    the evidence records of EU DSS. `rfc3161.token_check(anchors, env=, timeout=, untrusted=)` gives a function
    `check(token, hash name, imprint, at)`, `token` the ContentInfo alone, that does in this order:
-   - the messageImprint is the one asked, else `violated`, `imprint`;
+   - the messageImprint is the one asked, else `violated`, `imprint`; a hash name that is not in `OIDS` (`sha1`) is
+     `not_read`;
    - `openssl cms -verify -noverify`: the signature. `violated`, `signature`, only when openssl says in its words that it is
      false; a digest or a key the library refuses to compute with is `signature_not_checked`, a signer whose certificate is
      neither in the token nor in `untrusted` is `no_signer`;
