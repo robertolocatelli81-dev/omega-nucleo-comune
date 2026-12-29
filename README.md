@@ -524,7 +524,9 @@ it after reading), floats as Python floats.
      than 8 of them are `signer_attributes`.
    Everything but the two `violated` is `not_established`. `anchors` None: the answer is at best `no_trust_anchor`, and a
    false signature is still `violated`. A certificate of the token, or of `untrusted`, is never an anchor. Revocation is not
-   checked. A token of one SignerInfo with signed attributes, in DER, is read; anything else is `not_read`.
+   checked. A token of one SignerInfo with signed attributes, in DER, is read; anything else is `not_read`. Chosen, not
+   missed: a RSASSA-PSS signature over SHA-2 whose MGF1 is SHA-1 is taken (the digest that is signed is the one of rule 5);
+   `timeout` bounds one run of openssl, and nothing bounds the time of a whole record, of up to 64 time-stamps.
 
 ## Evidence records (rule of version 0.11.0)
 
