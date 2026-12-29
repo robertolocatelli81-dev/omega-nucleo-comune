@@ -251,6 +251,7 @@ passo 2).
 - un rinnovo usa un hash di almeno 384 bit (ETSI TS 119 312 V2.1.1, §5.2.2); il primo anello può essere la marca
   SHA-256 che un lavoro ha già;
 - formato JSON chiuso a ogni livello, base64 canonico, al più 64 anelli e 65 536 byte per marca.
+(Dalla 0.11.0 lettura e scrittura dell'`EvidenceRecord` ci sono: `nucleo/evidence_record.py`, sezione più sotto.)
 **Non fatto, con motivo (18/12/2026):** lettura e scrittura dell'`EvidenceRecord` ASN.1 di RFC 4998 (serve a
 scambiare prove con un servizio di conservazione qualificato; nessun lavoro lo fa oggi, e un lettore ASN.1 completo
 è un lavoro a sé); una marca con firma post-quantistica (nessuna TSA usata nei test ne emette); la sostituzione di
@@ -426,3 +427,22 @@ identificatore di un arco per ottetto, tempo quadratico con un arco solo. A 64 K
 picco era 2,2 MiB (5,2 con l'identificatore): lì il tetto non serve per la memoria; serve per i lavori che leggono token
 più grandi e, a ogni misura, per il tempo dell'identificatore
 (0,67 s a 64 KiB). **Non fatto:** un tetto alla dimensione del token, che è di chi lo legge.
+
+## Evidence Record di RFC 4998 e marca controllata a passi — `nucleo/evidence_record.py`, `nucleo/rfc3161.py` (0.11.0, 29/12/2026)
+
+**Origine.** Misura del 29/12/2026: dei 28 record DER che il progetto DSS della Commissione europea tiene come file di
+prova, omega-evidence 0.18.0 ne leggeva 0, Bouncy Castle 1.87 26. `longterm.py` e `preservation.py` di omega-evidence
+hanno formati JSON propri: restano, e non leggono i record di altri.
+**`token_check`.** Fonte: omega-evidence `omega_evidence/_tsa_keyid.py` (a5770ec), che fa la stessa cosa solo per le marche
+con il firmatario indicato da subjectKeyIdentifier. **Diverso:** vale per ogni marca; separa la firma falsa (`violated`)
+dal controllo non fatto (`not_established`); legge anche signingCertificate (v1) e il campo `tsa`, che `ts -verify` guarda;
+non cerca un secondo percorso fra due intermedi con lo stesso nome (`another_path` di là): la risposta è allora `path`, cioè
+non stabilito, mai un falso valido.
+**Scelte dove il testo della RFC è aperto**, ognuna misurata sui 28 file: un primo elenco di un solo hash non si ri-hasha
+(ri-hasharlo non corrisponde a nessuna delle marche di quei file); nel rinnovo dell'albero H(d) e H(catene) si uniscono come
+sono (così in tutti i file che ne hanno uno) e si accetta anche l'ordine binario dell'errata 7411, dicendolo; un elenco non
+ordinato si ordina (LKSG_4.ers ne ha uno).
+**Non è una violazione** ciò che questo modulo non legge (non DER, versione diversa, oltre i tetti): la RFC non chiede il
+DER al record intero, e i tetti sono nostri.
+**Non fatto:** RFC 6283 (XML); gli attributi `aa-er-internal` ed `aa-er-external` di RFC 4998 (appendice A: il record dentro
+una firma CMS); la revoca dei certificati delle marche.

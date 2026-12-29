@@ -81,6 +81,13 @@ jobs:
           fi
           openssl version
           python tests/timed.py 120 discover -s tests -p test_openssl.py -k Chains -v   # the slowest: 7 s here
+          python tests/timed.py 120 discover -s tests -p test_rfc3161.py -v
+      # files of the European Commission's signature library, LGPL-2.1: read at test time, not kept in the repository
+      - name: The 28 evidence records of EU DSS (Linux; a skip is a failure here)
+        if: runner.os == 'Linux'
+        run: |
+          python tests/test_dss_records.py fetch "$RUNNER_TEMP/dss"
+          NUCLEO_DSS="$RUNNER_TEMP/dss" python tests/timed.py 300 discover -s tests -p test_dss_records.py -v
       # Ubuntu 24.04 lets only programs with an AppArmor profile make a user namespace: bwrap needs the sysctl off
       - name: The isolation test with a real sandbox, bwrap (Linux; a skip is a failure here)
         if: runner.os == 'Linux'

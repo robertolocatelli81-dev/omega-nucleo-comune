@@ -188,6 +188,23 @@ class TokenTime(unittest.TestCase):
         self.refused(tst(b"20261226120000Z", tlv(0x0C, b"x")), "not_read")
         self.refused(tst(b"20261226120000Z", acc, tlv(0xA2, b"")), "not_read")
 
+    def test_the_message_imprint(self):
+        oid, digest, null = tlv(0x06, b"\x2a"), tlv(0x04, b"x" * 32), b"\x05\x00"
+
+        def of(*parts):
+            return tst(head=HEAD[:2] + [tlv(0x30, b"".join(parts))] + HEAD[3:])
+        for good in (of(tlv(0x30, oid), digest), of(tlv(0x30, oid + null), digest)):
+            self.assertEqual(O.token_imprint(good), ("1.2", b"x" * 32))
+        for bad in (of(tlv(0x30, digest), digest), of(tlv(0x30, oid), oid), of(tlv(0x30, oid + null * 2), digest),
+                    of(tlv(0x30, oid + b"\x05\x01x"), digest), of(tlv(0x31, oid), digest), of(tlv(0x30, b""), digest),
+                    of(tlv(0x30, oid)), of(tlv(0x30, oid), digest, digest), b""):
+            with self.assertRaises(O.TokenTimeRefused) as cm:
+                O.token_imprint(bad)
+            self.assertEqual(cm.exception.reason, "not_read")
+        with self.assertRaises(O.TokenTimeRefused) as cm:
+            O.token_imprint(reply(b"", token=False))
+        self.assertEqual(cm.exception.reason, "no_token")
+
     def test_the_token_around_it(self):
         info = O._der_items(b"".join(HEAD) + tlv(0x18, b"20261226120000Z"))
         info = tlv(0x30, b"".join(tlv(t, v) for t, v in info))

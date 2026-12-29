@@ -208,7 +208,7 @@ class Chains(unittest.TestCase):
             "secp256k1": ["EC", "ec_paramgen_curve:secp256k1"], "bp256": ["EC", "ec_paramgen_curve:brainpoolP256r1"],
             "bp384": ["EC", "ec_paramgen_curve:brainpoolP384r1"], "bp512": ["EC", "ec_paramgen_curve:brainpoolP512r1"]}
 
-    def cert(self, name, cn, ext, by=None, md="sha256", key=None):
+    def cert(self, name, cn, ext, by=None, md="sha256", key=None, days="2"):
         if key is None:
             self.do("genrsa", "-out", self.p(name + ".key"), "2048")
         else:
@@ -216,7 +216,7 @@ class Chains(unittest.TestCase):
         self.do("req", "-new", "-config", self.p("ext.cnf"), "-key", self.p(name + ".key"), "-subj", "/CN=" + cn, "-out",
                 self.p(name + ".csr"))
         signer = ["-CA", self.p(by + ".crt"), "-CAkey", self.p(by + ".key")] if by else ["-signkey", self.p(name + ".key")]
-        self.do("x509", "-req", "-in", self.p(name + ".csr"), *signer, "-set_serial", "9", "-" + md, "-days", "2",
+        self.do("x509", "-req", "-in", self.p(name + ".csr"), *signer, "-set_serial", "9", "-" + md, "-days", days,
                 "-extfile", self.p("ext.cnf"), "-extensions", ext, "-out", self.p(name + ".crt"))
 
     def check(self, leaf, cas, untrusted=b"", extra=b""):

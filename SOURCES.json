@@ -41,7 +41,14 @@
       "kind": "url-sha256",
       "ref": "https://www.rfc-editor.org/rfc/rfc4998.json",
       "pinned": "5e3336cb0ab0811ffcb2696c70dca8ac938f7c414da46afe43d10db834a85ffd",
-      "why": "nucleo/longterm.py follows sections 5.2 and 5.3: obsoleted_by and updated_by are empty"
+      "why": "nucleo/longterm.py follows sections 5.2 and 5.3, nucleo/evidence_record.py all of it: obsoleted_by and updated_by are empty"
+    },
+    {
+      "id": "eu-dss-evidence-records",
+      "kind": "github-commit",
+      "ref": "esig/dss@master:dss-evidence-record-asn1/src/test/resources",
+      "pinned": "3c23332c23ffe3ceb740f5bb0d027ac664ef4876",
+      "why": "tests/test_dss_records.py names the outcome of each of the 28 records: a new commit may bring others"
     },
     {
       "id": "rfc-10073-status",

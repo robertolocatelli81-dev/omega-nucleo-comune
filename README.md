@@ -4,14 +4,16 @@ The common core of Roberto Locatelli's works. The works stay separate; the core 
 copies it into each of them (vendoring), with a manifest of sha256 digests: every work stays installable alone, with
 no new dependency, and its CI tells a copy that was changed or left behind.
 
-Version 0.10.0. Standard library only (PyNaCl 1.6.2 or later, when installed, makes `ed25519_order.key_problem` faster; nothing needs it), Python >= 3.9, Linux, macOS and Windows. Licence Apache-2.0 (LICENSE, NOTICE).
+Version 0.11.0. Standard library only (PyNaCl 1.6.2 or later, when installed, makes `ed25519_order.key_problem` faster; nothing needs it), Python >= 3.9, Linux, macOS and Windows. Licence Apache-2.0 (LICENSE, NOTICE).
 
 | Module | Functions |
 |---|---|
 | `nucleo/programs.py` | `which_absolute(name)`: a program of an absolute PATH folder (on Windows one that names its drive), never the current folder; `run_program(argv, env=, timeout=)`: no shell (on Windows a `.bat` or `.cmd` file is refused: the system would run it through `cmd.exe`), the environment given and nothing else, stdin empty |
 | `nucleo/files.py` | `create_exclusive`, `create_private`, `private_tmpdir`: a random name, `O_CREAT\|O_EXCL\|O_NOFOLLOW`, at most 64 tries and only on a name already taken; on Windows the access list of the owner alone, and a name the system reserves is refused; `read_regular(path, limit)` (0.7.0): the bytes of a regular file of at most `limit` bytes, a FIFO, a device or a folder refused without blocking, a file whose size or modification time changes while read refused (`ReadRefused`) |
 | `nucleo/jsonio.py` | `json_loads_strict(s, max_depth=512)`: the loader for data from outside, under the rule "Strict JSON" below; `json_loads_bounded(s, max_depth=512)`: nesting refused by a linear scan before the parser, the same bound on every Python, every encoding json.loads reads and wherever the caller stands in its stack (no other rule: duplicates, NaN, a BOM in bytes pass as in json.loads) |
-| `nucleo/openssl.py` | `run_openssl(args, env=, timeout=)`: openssl's answer, or `NotRun`; `anchors_above(...)`; `CHAIN`: the options of a chain check (`LOOSE`, 0.8.0: rule 2 alone, for certificates rule 6 has judged); `weak_token_signature(reply, at=)`, `SIGNER_DIGESTS` (0.5.0; `at` and the day of the digests of 224 bits, 0.8.0); `path_key_problem(certs, at=)`, `admitted_certificates(pem, at=)`, `token_with_admitted_certificates(reply, at=)`, `KEY_REASONS`, `ADMITTED` (0.8.0; the reasons `eddsa_point` and `rsa_key`, `RSA_MAX_BITS` and `RSA_WORK`, 0.9.0; `EDDSA_WORK`, 0.9.1); `rsa_key_problem(n, e, at=)` (0.10.0): rule 6 for an RSA key that is not in a certificate; `token_time(reply)`, `TokenTime`, `TokenTimeRefused`, `TIME_REASONS` (0.10.0): the time a token states and its accuracy, rule 7. Rule "A check by openssl" below |
+| `nucleo/openssl.py` | `run_openssl(args, env=, timeout=)`: openssl's answer, or `NotRun`; `anchors_above(...)`; `CHAIN`: the options of a chain check (`LOOSE`, 0.8.0: rule 2 alone, for certificates rule 6 has judged); `weak_token_signature(reply, at=)`, `SIGNER_DIGESTS` (0.5.0; `at` and the day of the digests of 224 bits, 0.8.0); `path_key_problem(certs, at=)`, `admitted_certificates(pem, at=)`, `token_with_admitted_certificates(reply, at=)`, `KEY_REASONS`, `ADMITTED` (0.8.0; the reasons `eddsa_point` and `rsa_key`, `RSA_MAX_BITS` and `RSA_WORK`, 0.9.0; `EDDSA_WORK`, 0.9.1); `rsa_key_problem(n, e, at=)` (0.10.0): rule 6 for an RSA key that is not in a certificate; `token_time(reply)`, `TokenTime`, `TokenTimeRefused`, `TIME_REASONS` (0.10.0): the time a token states and its accuracy, rule 7; `token_imprint(reply)` (0.11.0): what it covers. Rule "A check by openssl" below |
+| `nucleo/rfc3161.py` | `token_check(anchors, env=, timeout=, untrusted=)` (0.11.0): a function that checks a RFC 3161 token (`token_of(reply)`: the one of an authority's reply) and answers `verified`, `violated` or `not_established` with a word on why, also for the tokens `openssl ts -verify` does not read. Rule 9 of "A check by openssl" below |
+| `nucleo/evidence_record.py` | `verify_record(der, objects, check_token, now)`, `read_record(der)`, `next_imprint(...)`, `append_stamp(...)` (0.11.0): an EvidenceRecord of RFC 4998 in DER, of any tool: read, verified, made and renewed. Rule "Evidence records" below |
 | `nucleo/mldsa.py` | `mldsa_private_class(level)`: the private key class of `cryptography` for ML-DSA-44, -65 or -87 when the ALGORITHM is there, else None: the module `mldsa` can be there without it (the Linux wheel of 47.0.0) |
 | `nucleo/isolation.py` | `run_isolation_test(argv_a, argv_b, env=, rounds=2000, wrapper_a=, wrapper_b=)`, `play(ask_a, ask_b)`, `chsh_statistic(records)`: do two parties pass information while they answer? Rule "Isolation by CHSH" below |
 | `nucleo/registry.py` | `DEFAULT` (`omega-registry/1`), `Registry.signature_status(name, year)`, `allowed_until(name)`, `hash_function(name)`, `time_source_role(kind)`, `extended(version, ...)` (0.6.0): the closed, versioned lists of signature algorithms, hash functions and sources of time; `KEY_SIZES`, `key_size_until(family, bits)` (0.8.0): the days of the RSA keys of a certificate path and of the digests of a token's signature. Rule "Algorithms and sources of time" below |
@@ -122,7 +124,8 @@ the same data in which each one covers the data again and every earlier one, aft
 updated), section 5.2, always in its stronger form (the Hash-Tree Renewal: the data are hashed again, so a link may
 change the hash function), and its section 5.3, step 2 ("Each Archive Timestamp MUST be valid relative to the time
 of the following Archive Timestamp"). The container is JSON: this module does not read or write the ASN.1
-`EvidenceRecord` of RFC 4998, and a record of another tool is not read by it.
+`EvidenceRecord` of RFC 4998, and a record of another tool is not read by it. `nucleo/evidence_record.py` does both
+(rule "Evidence records").
 
 The document is strict JSON, an object with exactly `format` (`"omega-renewal/1"`), `registry` (a version the
 registry in use reads) and `links`, a list of 1 to 64 objects with exactly `hash` (a hash of the registry), `kind` (a
@@ -495,6 +498,91 @@ it after reading), floats as Python floats.
    of 5 to 6 times the size in `weak_token_signature`, 7 times in `token_with_admitted_certificates` and 8 times in
    `token_time` (128 MiB, a genTime of 16 MiB). The size of a token is the work's to bound, and at the 64 KiB of
    `omega-renewal/1` the peak is 2.2 MiB with or without this rule.
+9. **A token `ts -verify` does not read is checked step by step** (0.11.0). `ts -verify` reads the token as PKCS #7. Measured
+   on 2026-12-29 with OpenSSL 3.0.22, it fails on three kinds of good tokens: signed with RSASSA-PSS; with an OCSP response
+   among the revocation data (`crls`, RFC 5652 §10.2.1); with a signer named by subjectKeyIdentifier. The first two are in
+   the evidence records of EU DSS. `rfc3161.token_check(anchors, env=, timeout=, untrusted=)` gives a function
+   `check(token, hash name, imprint, at)`, `token` the ContentInfo alone, that does in this order:
+   - the messageImprint is the one asked, else `violated`, `imprint`;
+   - `openssl cms -verify -noverify`: the signature. `violated`, `signature`, only when openssl says in its words that it is
+     false; a digest or a key the library refuses to compute with is `signature_not_checked`, a signer whose certificate is
+     neither in the token nor in `untrusted` is `no_signer`;
+   - the signed attributes: contentType is TSTInfo, once; signingCertificate or signingCertificateV2, each at most once,
+     names the certificate the signature was checked with (RFC 3161 §2.4.2, RFC 5816), its issuer and serial number too when
+     given; the field `tsa`, when there, is one of the names of that certificate, two directory names being compared as
+     openssl does (white space and ASCII case do not count);
+   - rules 5 and 6 on the day of `at`: the digests of the signature, the keys of signer, path and anchors;
+   - `openssl verify -purpose timestampsign -attime at`: the path to one of `anchors`, each certificate valid at `at`, the
+     signer's with timeStamping alone and critical; then rule 3.
+   Everything but the two `violated` is `not_established`. `anchors` None: the answer is at best `no_trust_anchor`, and a
+   false signature is still `violated`. A certificate of the token, or of `untrusted`, is never an anchor. Revocation is not
+   checked. A token of one SignerInfo with signed attributes, in DER, is read; anything else is `not_read`.
+
+## Evidence records (rule of version 0.11.0)
+
+An evidence record proves that data existed at a time, and goes on proving it when the algorithms and the certificates of
+the first time-stamp are no longer good. `nucleo/evidence_record.py` reads, verifies and makes the `EvidenceRecord` of RFC
+4998 in DER, the format ETSI TS 119 511 V1.2.1 (2025-10), OVR-9.2-03, asks of preservation evidence that is an evidence
+record (RFC 4998 or RFC 6283; the XML of RFC 6283 is not read here). Sources, read on 2026-12-29: RFC 4998 (Evidence Record
+Syntax, Proposed Standard, August 2007, not obsoleted or updated) and its one erratum, 7411 (Technical, Reported).
+
+`verify_record(der, objects, check_token, now)` answers with one of three outcomes:
+
+- `violated`: something is proven wrong, in the record or between the record and the data. The reasons are `VIOLATIONS`.
+- `not_established`: nothing is proven wrong, and something is not proven. The reasons are `MISSING`.
+- `verified`: every step below was made, and holds.
+
+**A violation is never hidden by a proof that is missing**: both lists are always given, and one violation makes the
+outcome. **A missing proof is never an acceptance.**
+
+`objects` is one function for each data object, from a hash name of `hashlib` to its digest or None, so that a work can give
+the data (`digest_of_bytes`) or the digests it has. `check_token(token, hash name, imprint, at)` checks a time-stamp, as rule
+9 of "A check by openssl" does. `now` is the time of the verification; no clock is read here.
+
+1. **The structure is closed.** DER; the fields of RFC 4998 §3.1, §4.1 and §5.1 with their tags, in their order, each at most
+   once; no list is empty; the parameters of a hash are absent or NULL; a hash in a tree has the length of its algorithm.
+   Bytes that are DER and something else are `shape`, `algorithm` or `hash_tree`, a violation. What this module does not read
+   is `not_established`: not DER (`not_der`: the RFC asks DER of the chains it hashes and says nothing of the record),
+   another `version`, more than 16 MiB (`size`), more than 64 Archive Timestamps, 64 lists in a tree or `DER_ITEMS` elements
+   at one level (`too_many`).
+2. **The hashes** (§4.3, §5.3).
+   - The root: the first list sorted and hashed, the result added to the next list, and so on, is the imprint of the
+     time-stamp (`root`). A first list of one hash stands for itself and is not hashed again: the RFC says so of a group of
+     one document (§4.2), and the records of other tools read here have it so. A list stored out of order is put in order
+     (§4.3 step 3) and said (`list_order`).
+   - The first Archive Timestamp of the record covers each data object (`object`).
+   - One that follows in the same chain covers the hash of the time-stamp before it, the whole ContentInfo
+     (`time_stamp_renewal`), with the hash of its chain (`chain_hash`).
+   - The first of a later chain covers, for each object, H(H(data) + H(every earlier chain, as an
+     ArchiveTimeStampSequence in DER)) (`hash_tree_renewal`): the two joined as they are, §5.2 step 4, or in binary order,
+     as erratum 7411 has it. The second is said (`renewal_sorted`).
+   - digestAlgorithm, when there, is the one of the imprint (`imprint_algorithm`).
+3. **The times** (§5.3). Each time-stamp is checked at the time of the one that follows it, the last at `now`, and once more
+   at its own time, which openssl does not compare with its certificates (`token_at_gen_time`). A time counts for the one
+   before only when its own time-stamp is verified, is not after `now` (`future`), and covers the one before; else the one
+   before is checked at `now`. Times never go down (`order`, §5.1).
+4. **The algorithms.** `HASHES`: SHA-224, SHA-256, SHA-384, SHA-512, SHA3-256, SHA3-384 and SHA3-512. SHA-1, MD5, MD4 and MD2
+   prove nothing on any day (`hash_weak`); any other is `hash_unknown`. The hash of a chain is still allowed at the time of
+   the first time-stamp of the next, the last one's at `now` (`hash_day`; the days of `registry.KEY_SIZES`).
+5. **What decides nothing is said** in `remarks`: a `digestAlgorithms` that is not the set of the hashes used (it is under no
+   signature, and no step of §4.3 or §5.3 reads it), cryptoInfos, encryptionInfo and attributes, by their identifier. They
+   are never trust. `other_hashes` counts the hashes of the first list that are of none of `objects`: the rest of the group,
+   or of the tree (§4.3, last paragraph).
+
+`next_imprint(der, objects, hash_name)` gives the imprint to have time-stamped, `append_stamp(..., token)` the record with
+that time-stamp: `der` None for a new record over a group of objects; no hash name for a Timestamp Renewal, which needs no
+data; a hash name for a Hash-Tree Renewal. A new time-stamp uses one of `NEW_HASHES`, SHA-224 left out.
+
+What it does not say. A record cut before its last renewal is the record as it was before: nothing in the format tells that a
+later one existed. Leaves and nodes of a tree are hashed alike (RFC 4998 has no separation): a value of 2n octets made of two
+hashes of a tree is itself "covered", as in every tool. A record tells when data existed, not who made them.
+
+Measured on 2026-12-29 (Python 3.11, OpenSSL 3.0.22) on the 28 records in DER that EU DSS keeps as test files, at its commit
+83af6c8 (LGPL-2.1: not in this repository; `tests/test_dss_records.py` downloads them and names the outcome of each). All 28
+are read as DER, one of them is not an EvidenceRecord and is so in its name; the hashes hold in 22, and are
+refused in the other 5, 4 of them invalid by their name; the fifth covers its data with CR LF and the file kept there has
+LF. With the certificates of each record as anchors, which is a test of the code and no trust, 15
+are `verified`; in the other 7 a time-stamp has no path at the time it is checked at.
 
 ## Sources that move (rule of version 0.3.0)
 
@@ -537,7 +625,7 @@ python3 nucleo_sync.py check <repo>                 # 0 identical, 1 modified/st
 `node_modules`; a folder it cannot list, or a linked folder with a manifest in it, is a refusal. The commit it prints is
 the one the manifest names: what it compares is the files. `copy` never writes through a link.
 
-The vendored folder holds the twelve modules (thirteen files with `__init__.py`), LICENSE, NOTICE and `NUCLEO_MANIFEST.json`. The work marks it
+The vendored folder holds the fourteen modules (fifteen files with `__init__.py`), LICENSE, NOTICE and `NUCLEO_MANIFEST.json`. The work marks it
 `<pkg>/_nucleo/** -text` in `.gitattributes`, so that every system checks out the bytes the manifest names.
 
 ## Tests
@@ -548,6 +636,7 @@ python3 -m unittest discover -s tests -v
 
 `tests/test_vectors_rfc8785.py` runs when `NUCLEO_RFC8785` names the official `rfc8785.txt` (the CI downloads it and
 checks its sha256); its vectors are not kept here (DIFFERENZE.md, section «Vettori di RFC 8785»).
+`tests/test_dss_records.py` runs when `NUCLEO_DSS` names the folder its `fetch` wrote (the CI does it on Linux).
 
 `python3 tools/check_programs.py <folder>` finds a program started by its name (CWE-426/427) in the forms ruff S607 does not
 look at and that its docstring lists (also through an alias of `subprocess` or `os`; not a name an f-string takes
@@ -605,6 +694,14 @@ falls in the same tick of the file system's clock moves neither size nor time. T
 a caller whose writers may run at the same time takes a lock they honour.
 
 Where each function comes from and what changed: DIFFERENZE.md.
+
+## 0.11.0 (dated 2026-12-29, the day of its last changes; released when the tag `v0.11.0` has its GitHub release)
+
+- `nucleo/evidence_record.py`: an EvidenceRecord of RFC 4998 in DER, read, verified, made and renewed. Rule "Evidence
+  records".
+- `nucleo/rfc3161.py`, `token_check`: a RFC 3161 token checked step by step, also when `ts -verify` does not read it. Rule 9
+  of "A check by openssl".
+- `openssl.token_imprint(reply)`: the messageImprint of a token. No answer of an earlier function changes.
 
 ## 0.10.0 (dated 2026-12-26, the day of its last changes; released when the tag `v0.10.0` has its GitHub release)
 

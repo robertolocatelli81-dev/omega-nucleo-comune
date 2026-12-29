@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.11.0 (2026-12-29)
+
+- `nucleo/evidence_record.py`, new: the rule "Evidence records" of README.md. `verify_record` answers `verified`,
+  `violated` or `not_established` for an EvidenceRecord of RFC 4998 in DER and the data it is of; `next_imprint` and
+  `append_stamp` make one and renew it (Timestamp Renewal and Hash-Tree Renewal). Tests: `tests/test_evidence_record.py`,
+  on records built there a second time from the text of the RFC (150 of random shape; every octet, every element and 1500
+  pairs of elements of one of them changed), and `tests/test_dss_records.py`, on the 28 records of EU DSS.
+- `nucleo/rfc3161.py`, new: rule 9 of "A check by openssl". `ts -verify` of OpenSSL 3.0.22 fails on good tokens signed with
+  RSASSA-PSS, with an OCSP response among their revocation data, or whose signer is named by subjectKeyIdentifier;
+  `token_check` checks them, and says apart what is proven false and what is not established. Tests:
+  `tests/test_rfc3161.py`, against `ts -verify` where it reads the token.
+- `rfc3161.token_of(reply)` and `openssl.token_imprint(reply)`, new. Inside `openssl.py`, a bound of rule 8 is now told apart from bytes that are not
+  DER; the functions there answer as before.
+- `SOURCES.json` pins the folder of the records of EU DSS.
+
 ## 0.10.0 (2026-12-26)
 
 - `nucleo/openssl.py`, `rsa_key_problem(n, e, at=)`: rule 6 of "A check by openssl" in README.md for an RSA key that is
