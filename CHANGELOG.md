@@ -19,6 +19,8 @@
 - `rfc3161.token_of(reply)` and `openssl.token_imprint(reply)`, new. Inside `openssl.py`, a bound of rule 8 is now told apart from bytes that are not
   DER; the functions there answer as before.
 - `SOURCES.json` pins the folder of the records of EU DSS.
+- CI: on macOS Python 3.9 and 3.14, no longer the versions between them nor macOS 15 on Arm (macOS 15 stays, on Intel); the author runs 3.9 to 3.14 on a
+  Mac before a release. No limit any more on the jobs that run at once: it held back Linux and Windows too.
 
 ## 0.10.0 (2026-12-26)
 

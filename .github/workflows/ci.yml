@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-# Every branch, every Python from the floor (3.9) to the newest, Linux + macOS + Windows; lint and governance too.
+# Every branch, every Python from the floor (3.9) to the newest, on Linux and Windows; on macOS the oldest and the newest (the
+# author runs the versions between on a Mac before a release); lint and governance too.
 name: ci
 
 on:
@@ -26,19 +27,16 @@ jobs:
     runs-on: ${{ matrix.image || matrix.os == 'ubuntu' && (matrix.python-version == '3.9' && 'ubuntu-24.04' || 'ubuntu-latest') || format('{0}-latest', matrix.os) }}   # 3.9 has no build for ubuntu-26.04
     strategy:
       fail-fast: false
-      # five jobs of this matrix at a time, of any system: an account runs five macOS jobs at once
-      # (docs.github.com/en/actions/reference/limits), and other runs of the account share them
-      max-parallel: 5
       matrix:
-        os: [ubuntu, macos, windows]
+        os: [ubuntu, windows]
         python-version: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
-        include:   # the other processor of each system, and the older macOS: the oldest Python published there and the newest
+        include:   # macOS, and the other processor of each system: the oldest Python published there and the newest
+          - {os: macos, python-version: "3.9"}
+          - {os: macos, python-version: "3.14"}
           - {os: linux-arm, image: ubuntu-24.04-arm, python-version: "3.9"}
           - {os: linux-arm, image: ubuntu-24.04-arm, python-version: "3.14"}
           - {os: windows-arm, image: windows-11-arm, python-version: "3.11"}
           - {os: windows-arm, image: windows-11-arm, python-version: "3.14"}
-          - {os: macos-15, image: macos-15, python-version: "3.9"}
-          - {os: macos-15, image: macos-15, python-version: "3.14"}
           - {os: macos-intel, image: macos-15-intel, python-version: "3.9"}
           - {os: macos-intel, image: macos-26-intel, python-version: "3.14"}
     timeout-minutes: 20
@@ -66,7 +64,7 @@ jobs:
         env:
           NUCLEO_RFC8785: ${{ runner.temp }}/rfc8785.txt
         run: python tests/timed.py 300 discover -s tests -v   # 300 s for one test: the slowest takes 32 s here
-      # the step above takes the openssl of the runner (1.1.1 on macos-15 on ARM64), and skips the chains below OpenSSL 3
+      # the step above takes the openssl of the runner (1.1.1 on macos-15-intel), and skips the chains below OpenSSL 3
       - name: The chains on OpenSSL 3 (a skip is a failure here)
         timeout-minutes: 6
         shell: bash
