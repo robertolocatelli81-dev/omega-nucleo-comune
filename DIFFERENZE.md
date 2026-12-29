@@ -437,7 +437,10 @@ hanno formati JSON propri: restano, e non leggono i record di altri.
 con il firmatario indicato da subjectKeyIdentifier. **Diverso:** vale per ogni marca; separa la firma falsa (`violated`)
 dal controllo non fatto (`not_established`); legge anche signingCertificate (v1) e il campo `tsa`, che `ts -verify` guarda;
 non cerca un secondo percorso fra due intermedi con lo stesso nome (`another_path` di là): la risposta è allora `path`, cioè
-non stabilito, mai un falso valido.
+non stabilito, mai un falso valido. Come `ts -verify` (crypto/ess/ess_lib.c, OpenSSL 3.0.22 e 4.1.1), ogni certificato
+che signingCertificate nomina dopo quello del firmatario deve essere del percorso: qui si prova togliendolo (senza di lui
+non c'è percorso). **Più stretto di `ts -verify`:** genTime solo nella forma di RFC 3161 §2.4.2 su ogni OpenSSL;
+un'estensione critica del TSTInfo che non è qcStatements non si legge (`ts -verify` la accetta).
 **Scelte dove il testo della RFC è aperto**, ognuna misurata sui 28 file: un primo elenco di un solo hash non si ri-hasha
 (ri-hasharlo non corrisponde a nessuna delle marche di quei file); nel rinnovo dell'albero H(d) e H(catene) si uniscono come
 sono (così in tutti i file che ne hanno uno) e si accetta anche l'ordine binario dell'errata 7411, dicendolo; un elenco non

@@ -138,6 +138,7 @@ class Verify(Base):
             self.assertEqual((got["remarks"], got["other_hashes"]), ([], len(extra)))
             self.assertEqual(got["time"].gen_time, s.start * 10 ** 6)
             self.assertEqual([(e["chain"], e["stamp"]) for e in got["stamps"]], [(0, 0), (0, 1), (1, 0)])
+            self.assertLessEqual({e["hash"] for e in got["stamps"]}, set(E.HASHES.values()))   # names, not OIDs
             # one object of the group alone, and an object that is none of them
             self.assertEqual(self.ask(s.der, s.clock, data=data[:1])["outcome"], "verified")
             self.want(s.der, s.clock, [("object", S0), ("hash_tree_renewal", S2)], data=data + [b"stranger"])
@@ -447,6 +448,9 @@ class Closed(Base):
                 (record([[s.s0]], ["sha256"], head=tlv(0xA1, tlv(0x06, b"\x2a"))), "shape", "encryptionInfo"),
                 (record([[s.s0]], ["sha256"], version=b"\x02"), "version", "version"),
                 (record([[s.s0]], ["sha256"], version=b"\x00"), "version", "version"),
+                # another version first: the fields it may have are not a wrong shape of this one
+                (tlv(0x30, integer(2) + algs + seq + seq), "version", "version"),
+                (tlv(0x30, integer(2) + integer(7)), "version", "version"), (tlv(0x30, integer(2)), "version", "version"),
                 (record([[stamp(s.t0, "sha256", [[h("sha256", b"x")[:31]]])]], ["sha256"]), "hash_tree", tree),
                 (record([[stamp(s.t0, "sha256", [[]])]], ["sha256"]), "shape", tree),
                 (record([[tlv(0x30, alg("sha256", 0xA0, integer(1)) + s.t0)]], ["sha256"]), "algorithm",

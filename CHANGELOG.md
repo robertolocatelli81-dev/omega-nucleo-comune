@@ -11,6 +11,11 @@
   RSASSA-PSS, with an OCSP response among their revocation data, or whose signer is named by subjectKeyIdentifier;
   `token_check` checks them, and says apart what is proven false and what is not established. Tests:
   `tests/test_rfc3161.py`, against `ts -verify` where it reads the token.
+- After review, before any tag (9a77fd5 was the commit reviewed): the certificates signingCertificate names after the
+  signer's are checked to be of the path (`_essids`, `_names`, `MAX_NAMED`; `test_the_certificates_named_after_the_signers`);
+  genTime is read with `openssl.token_time`, and a critical extension of the TSTInfo other than qcStatements is `not_read`
+  (`test_the_time_and_the_extensions_of_a_token`); without a path, a weak key that is of no path is `path` and not `key`
+  (`test_keys_and_digests`, the rows after `k1`); `read_record` looks at the version before the shape (`test_shapes`).
 - `rfc3161.token_of(reply)` and `openssl.token_imprint(reply)`, new. Inside `openssl.py`, a bound of rule 8 is now told apart from bytes that are not
   DER; the functions there answer as before.
 - `SOURCES.json` pins the folder of the records of EU DSS.

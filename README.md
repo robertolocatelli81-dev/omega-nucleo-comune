@@ -511,9 +511,16 @@ it after reading), floats as Python floats.
      names the certificate the signature was checked with (RFC 3161 §2.4.2, RFC 5816), its issuer and serial number too when
      given; the field `tsa`, when there, is one of the names of that certificate, two directory names being compared as
      openssl does (white space and ASCII case do not count);
+   - the TSTInfo: genTime has the form of RFC 3161 §2.4.2 (rule 7; OpenSSL 3.0.22 takes one without seconds, 4.1.1 does
+     not); an extension that is critical is `not_read`, but qcStatements (ETSI EN 319 422), critical in 10 of the 73
+     time-stamps of the records of EU DSS;
    - rules 5 and 6 on the day of `at`: the digests of the signature, the keys of signer, path and anchors;
    - `openssl verify -purpose timestampsign -attime at`: the path to one of `anchors`, each certificate valid at `at`, the
-     signer's with timeStamping alone and critical; then rule 3.
+     signer's with timeStamping alone and critical; then rule 3. Without a path the word is `key` when a key rule 6
+     leaves out is why, `path` when a weak key among `anchors` is of no path of the token (a file of many roots has some);
+   - a certificate that signingCertificate names after the signer's (RFC 2634 §5.4, RFC 5035 §4; in 35 of those 73) is one
+     of the path, as `ts -verify` asks: it is one given, and without it there is no path, else `signer_attributes`; more
+     than 8 of them are `signer_attributes`.
    Everything but the two `violated` is `not_established`. `anchors` None: the answer is at best `no_trust_anchor`, and a
    false signature is still `violated`. A certificate of the token, or of `untrusted`, is never an anchor. Revocation is not
    checked. A token of one SignerInfo with signed attributes, in DER, is read; anything else is `not_read`.
@@ -702,6 +709,10 @@ Where each function comes from and what changed: DIFFERENZE.md.
 - `nucleo/rfc3161.py`, `token_check`: a RFC 3161 token checked step by step, also when `ts -verify` does not read it. Rule 9
   of "A check by openssl".
 - `openssl.token_imprint(reply)`: the messageImprint of a token. No answer of an earlier function changes.
+- Before the release, after review (commit 9a77fd5 was not tagged): `token_check` answered `verified` for a token whose
+  signingCertificate names, after the signer's, a certificate that is on no path, where `ts -verify` refuses it ("ess
+  cert id not found"); for a genTime without seconds on OpenSSL 4.1.1; for a critical extension it does not know. A
+  record of another version with other fields was `shape`, a violation, and is `version`, not established.
 
 ## 0.10.0 (dated 2026-12-26, the day of its last changes; released when the tag `v0.10.0` has its GitHub release)
 

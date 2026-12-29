@@ -130,6 +130,16 @@ class Check(Tokens):
         self.assertEqual(self.check(self.token("old", certs=("root",))), (NO, "key"))
         self.assertEqual(self.check(self.token("under", certs=("k1",))), (NO, "key"))
         self.assertEqual(self.check(self.token(), ("k1",)), (NO, "key"))
+        # a weak key off the path is not why: beside the root, beside an anchor that is not the token's, in the token
+        self.cert("other", "x", "ca", key="p256")
+        self.assertEqual(self.check(self.token(), ("old", "root")), OK)
+        self.assertEqual(self.check(self.token(), ("old", "other")), (NO, "path"))
+        self.assertEqual(self.check(self.token(certs=("sub", "old")), ("other",)), (NO, "path"))
+        self.assertEqual(self.check(self.token(), ("other",), untrusted=("k1",)), (NO, "path"))
+        # a key that is more than weak stays the word, on the path or off it: openssl is not asked about it
+        big = C._cert_der(C._spki("1.2.840.113549.1.1.1", C._rsa_key(0, 65537, C._rsa_n(8193)), C.NULL))
+        self.put("big.crt", b"-----BEGIN CERTIFICATE-----\n" + base64.b64encode(big) + b"\n-----END CERTIFICATE-----\n")
+        self.assertEqual(self.check(self.token(), ("other", "big")), (NO, "key"))
         sha1 = self.token(signed="sha1")
         if O.weak_token_signature(T.reply_of(sha1), at="2026-12-29"):      # some builds of openssl sign over another digest
             self.assertEqual(self.check(sha1), (NO, "signature_digest"))
@@ -174,6 +184,72 @@ class Check(Tokens):
             self.assertEqual(self.check(one[:i] + bytes([one[i] ^ 1]) + one[i + 1:]), ("violated", "signature"), name)
             self.assertEqual(self.check(one, ("other",)), (NO, "path"), name)
 
+    def again(self, token, change):
+        """`token` with the fields of its TSTInfo changed by `change`, signed again by `openssl cms`"""
+        items = O._der_items
+        kind, content = items(items(token)[0][1])
+        parts = items(items(content[1])[0][1])
+        ctype, wrapped = items(parts[2][1])
+        fields = change(items(items(items(wrapped[1])[0][1])[0][1]))
+        info = tlv(0x30, b"".join(O._tlv(*f) for f in fields))
+        parts[2] = (0x30, O._tlv(*ctype) + tlv(0xA0, tlv(0x04, info)))
+        return self.cms(tlv(0x30, O._tlv(*kind) + tlv(0xA0, tlv(0x30, b"".join(O._tlv(*x) for x in parts)))))
+
+    def test_the_certificates_named_after_the_signers(self):
+        """signingCertificateV2 with more than the signer (`ess_cert_id_chain`): each one is a certificate of the path, as
+        `ts -verify` asks. At 9a77fd5, 0.11.0 before its release, they were not read: one off the path was `verified`."""
+        self.cert("other", "x", "ca", key="p256")
+        chain = "ess_cert_id_chain = yes\n"
+        on = self.token(certs=("sub", "root"), more=chain)
+        self.assertEqual([len(ids) for _, ids in T._essids(T._read(on))], [3])
+        off = self.token(certs=("sub", "other"), more=chain)                 # `other` is given, and no path needs it
+        self.assertEqual([len(ids) for _, ids in T._essids(T._read(off))], [3])
+        for token, want in ((on, OK), (off, (NO, "signer_attributes"))):
+            self.assertEqual(self.check(token), want)
+            self.assertEqual(self.by_ts(token), want == OK)
+        self.assertEqual(self.check(self.token(certs=("sub",), more=chain)), OK)   # the root is not named
+        # a certificate that is named and not given
+        bare = self.token(certs=("sub", "other"), more=chain)
+        a, b = next((a, b) for a, b, v in walk(bare) if bare[a] == 0xA0 and self.der("other") in bare[v:b]
+                    and bare[v:v + 8] in (self.der("tsa")[:8], self.der("sub")[:8], self.der("other")[:8]))
+        cut = replace(bare, a, b, tlv(0xA0, self.der("tsa") + self.der("sub")))
+        self.assertEqual(self.check(cut), (NO, "signer_attributes"))
+        self.assertEqual(self.check(cut, untrusted=("other",)), (NO, "signer_attributes"))
+        # with rule 3 (the twin of the root's name is read first), the same answers
+        self.cert("twin", "r", "ca", key="p256")
+        self.assertEqual(self.check(on, ("twin", "root")), OK)
+        self.assertEqual(self.check(off, ("twin", "root")), (NO, "signer_attributes"))
+        # the path openssl builds ends at the root: taking the root away, the intermediate as an anchor is not asked again
+        # (the root made again with its key is a path of rule 3 once the root is away, and not one openssl builds)
+        self.do("req", "-new", "-config", self.p("ext.cnf"), "-key", self.p("root.key"), "-subj", "/CN=r", "-out",
+                self.p("again.csr"))
+        self.do("x509", "-req", "-in", self.p("again.csr"), "-signkey", self.p("root.key"), "-set_serial", "10", "-days",
+                "3650", "-extfile", self.p("ext.cnf"), "-extensions", "ca", "-out", self.p("again.crt"))
+        for anchors in (("sub", "root"), ("root", "twin", "again")):
+            self.assertEqual(self.check(on, anchors), OK, anchors)
+            self.assertTrue(self.by_ts(on, anchors), anchors)
+        with mock.patch.object(T, "_ders", side_effect=ValueError):   # a certificate that is not read is no path
+            self.assertEqual(self.check(on), (NO, "signer_attributes"))
+
+    def test_the_time_and_the_extensions_of_a_token(self):
+        """genTime in the form of RFC 3161 2.4.2 (OpenSSL 3 takes one without seconds, OpenSSL 4 does not); a critical
+        extension of the TSTInfo that is not known is a refusal (RFC 3161 2.4.2, RFC 5280 4.2), qcStatements is known"""
+        token = self.token()
+        self.assertEqual(self.check(self.again(token, lambda f: f)), OK)   # the control: signed again as it is
+
+        def ext(kind, *critical):
+            return lambda f: f + [(0xA1, tlv(0x30, tlv(0x06, kind) + b"".join(critical) + tlv(0x04, b"\x05\x00")))]
+        qc, true = bytes.fromhex("2b06010505070103"), b"\x01\x01\xff"
+        for change, want in (
+                (lambda f: f[:4] + [(0x18, f[4][1][:12] + b"Z")] + f[5:], (NO, "not_read")),
+                (lambda f: f[:4] + [(0x18, f[4][1][:14] + b"+0100")] + f[5:], (NO, "not_read")),
+                (lambda f: f[:4] + [(0x18, f[4][1][:14] + b".5Z")] + f[5:], OK),
+                (ext(b"\x2a\x03"), OK), (ext(b"\x2a\x03", true), (NO, "not_read")), (ext(qc, true), OK), (ext(qc), OK),
+                (ext(b"\x2a\x03", b"\x01\x01\x00"), OK), (ext(b"\x2a\x03", true, true), (NO, "not_read")),
+                (lambda f: f[:5], OK), (lambda f: ext(b"\x2a\x03", true)(f[:5]), (NO, "not_read")),   # right after genTime
+                (lambda f: f + [(0xA1, tlv(0x30, true + tlv(0x04, b"")))], (NO, "not_read"))):
+            self.assertEqual(self.check(self.again(token, change)), want)
+
     def test_the_signed_attributes(self):
         """what `ts -verify` reads and `cms -verify` does not"""
         token = self.token(more="tsa_name = yes\n")
@@ -206,7 +282,9 @@ class Check(Tokens):
                 ({T._ESS_V2: ids(v2, tlv(0x30, issuer + serial))}, None),
                 ({T._ESS_V2: ids(v2, tlv(0x30, issuer + b"\x02\x01\x01"))}, no),
                 ({T._ESS_V2: ids(v2, tlv(0x30, tlv(0x30, tlv(0xA4, O._tlv(*tbs[5]))) + serial))}, no),
-                ({T._ESS_V2: ids(v2), T._ESS: ids(v2)}, no), ({T._ESS_V2: ids(v2), T._ESS: ids(v1)}, None)):
+                ({T._ESS_V2: ids(v2), T._ESS: ids(v2)}, no), ({T._ESS_V2: ids(v2), T._ESS: ids(v1)}, None),
+                ({T._ESS_V2: [[(0x30, tlv(0x30, tlv(0x30, v2) * 9))]]}, None),
+                ({T._ESS_V2: [[(0x30, tlv(0x30, tlv(0x30, v2) * 10))]]}, no)):
             changed = {**{k: v for k, v in attrs.items() if k != T._ESS_V2}, **more}
             self.assertEqual(T._signer_problem(parts._replace(attributes=changed), der), want, more)
         # the field tsa: the subject, two names compared as openssl does; the name of another
