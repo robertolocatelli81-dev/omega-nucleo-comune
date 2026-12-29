@@ -530,16 +530,16 @@ it after reading), floats as Python floats.
    - `gen_time`: genTime has not the form of rule 7. "GeneralizedTime values MUST include seconds" and "The syntax is:
      YYYYMMDDhhmmss[.s...]Z" (RFC 3161 §2.4.2). OpenSSL 3.0.22 takes one without seconds, without `Z` or with an offset
      (`+0100`); 4.1.1 one with an offset.
-   - `critical_extension`: an extension of the TSTInfo is marked critical and is not qcStatements. **A choice made here, not
-     the text of an RFC.**
+   - `critical_extension`: an extension of the TSTInfo is marked critical, whichever it is. **A choice made here, not the
+     text of an RFC.**
      RFC 3161 takes the form of its extensions from the certificate profile, today RFC 5280, whose §4.2 has a system
      reject a CERTIFICATE with a critical extension it does not recognize; of a token, RFC 3161 §2.4.2 says that requesters
      "are not mandated to understand the semantics of any extension". `ts -verify` takes such a token.
-     **That a critical qcStatements is let through is also a choice made here, and no real case of it was found.** ETSI EN
-     319 422 V1.1.1 (2016-03) says of the response of a time-stamping server "no extension shall be marked as critical"
-     (§5.2.2), and "The extension qcStatements shall not be marked as critical" (§9.1). Of the 1466 tokens measured below,
-     25 have an extension in the TSTInfo, always qcStatements, and in none is it critical; 9 of them write `critical` with
-     its default value, FALSE, which DER leaves out, and such a token is taken.
+     For the time-stamps of its profile ETSI EN 319 422 V1.1.1 (2016-03) says the same to the server: "no extension shall be
+     marked as critical" (§5.2.2), and "The extension qcStatements shall not be marked as critical" (§9.1).
+     **`critical` written out as FALSE is taken,** though DER leaves a default value out: tokens of real authorities have it
+     (7 of the 31 measured below). Anything else in its place (a BOOLEAN that is not one octet 00 or FF, another type, the
+     member twice) is not an Extension, and the answer is `not_read`.
    - `named_certificate`: signingCertificate or signingCertificateV2, each at most once and one at least, does not name the
      signer first, or the certificates named after it do not agree with the path. When an attribute names more than the
      signer, a valid path has to exist for which both hold:
@@ -560,25 +560,26 @@ it after reading), floats as Python floats.
      signer that goes through an anchor and ends in the named certificate has to be valid by the caller's own check (each
      certificate signed by the next one, validity, purpose, admitted keys), and has to need every certificate the token
      names. The same subject is not enough, nor is being in the token. When the certificate is neither in the token nor
-     given by the caller (`others`, `anchors`) nothing can be proven of it, and the token is refused: 331 of the 332 tokens
-     below carry every certificate they name. The named certificate may be an anchor itself. **An anchor, or another
+     given by the caller (`others`, `anchors`) nothing can be proven of it, and the token is refused: the 11 tokens below
+     that name more than the signer carry every certificate they name. The named certificate may be an anchor itself. **An anchor, or another
      certificate, that is not named and has the subject of one that is** (a cross-certificate, a root made again with the same
      key) is not used: it would be another way up, and would hide that the named one is on none.
      **Valid tokens this rule refuses**, known and left so. Against a search of every path, on 1802 forms made for it
-     (2026-12-29), 13 are refused and could be taken; none is taken that should be refused, and the order of the
-     certificates never counts. One has nine identifiers after the signer's: the limit bounds the paths to try. Twelve name
-     a cross-certificate or a root when the anchor the caller gave is the other of the two, with the same subject and key: to
-     take them is to use a certificate that is not named in the place of the one that is. The caller who gives the named one
-     as an anchor has them taken. None of the real tokens measured below is refused for either.
+     (2026-12-29, with a bench of the review that is not in this repository), 13 are refused and could be taken; none
+     is taken that should be refused, and the order of the certificates never counts. One has nine identifiers after
+     the signer's: the limit bounds the paths to try. Twelve name a cross-certificate or a root when the anchor the
+     caller gave is the other of the two, with the same subject and key: to take them is to use a certificate that is
+     not named in the place of the one that is. The caller who gives the named one as an anchor has them taken.
      `ts -verify` builds one path without looking at the names and then compares, so with two certificates of one issuer it
      can refuse, by their order, a token this rule takes.
    `signer`, `anchors` and `others` are certificates in DER, `others` those a path may go through, and
    `stands(tops, below)` answers whether a valid path ends in one of `tops` going through `below` alone, both parts of what
    was given; it is asked only when the token names more than its signer.
-   Measured on 2026-12-29 on the 1466 different tokens in the author's folders (those of public authorities and those
-   made for tests, of 59 signer names): none is refused by the first two points; 332 name more than the signer, 323 of them
-   have an anchor to try, and none of these is refused. None of the 323 has a partial list: the first half is tried on
-   tokens made for it alone.
+   Measured on 2026-12-29 on the tokens of the evidence records of EU DSS that `tests/test_dss_records.py` reads (73, of
+   which 31 different; `test_rule_10_on_each_time_stamp`, with the files in the folder `NUCLEO_DSS` names): none is refused
+   by the first two points; 17 have an extension in the TSTInfo, always qcStatements, never critical, and 7 of the 17 write
+   FALSE; 11 name more than the signer. With their own certificates as anchors 4 of the 11 are `verified`; the other 7 have
+   no valid path there, so the names are not reached. The first half of the last point is tried on tokens made for it alone.
    Sources, read on 2026-12-29 on rfc-editor.org: RFC 3161 (updated by RFC 5816), RFC 5035 (updates RFC 2634; not updated)
    and RFC 5280; none is obsoleted. `SOURCES.json` pins the status of RFC 3161, 5816 and 5035.
 
@@ -767,11 +768,11 @@ Where each function comes from and what changed: DIFFERENZE.md.
   of "A check by openssl".
 - `openssl.token_imprint(reply)`: the messageImprint of a token. No answer of an earlier function changes.
 - `rfc3161.token_problem(token, signer, anchors, others, stands)`: rule 10 of "A check by openssl", for a work with its own
-  check of the signature and of the path: a genTime out of form, a critical extension that is not known, certificates
+  check of the signature and of the path: a genTime out of form, a critical extension, certificates
   named by the token that do not agree with its path.
 - Before the release, after review (commit 9a77fd5 was not tagged): `token_check` answered `verified` for a token whose
   signingCertificate names, after the signer's, a certificate that is on no path, where `ts -verify` refuses it ("ess
-  cert id not found"); for a genTime without seconds on OpenSSL 4.1.1; for a critical extension it does not know. A
+  cert id not found"); for a genTime without seconds on OpenSSL 4.1.1; for a critical extension. A
   record of another version with other fields was `shape`, a violation, and is `version`, not established.
 
 ## 0.10.0 (dated 2026-12-26, the day of its last changes; released when the tag `v0.10.0` has its GitHub release)

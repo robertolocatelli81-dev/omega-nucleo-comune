@@ -13,8 +13,8 @@
   `tests/test_rfc3161.py`, against `ts -verify` where it reads the token.
 - After review, before any tag (9a77fd5 was the commit reviewed): the certificates signingCertificate names after the
   signer's are checked to be of the path (`_essids`, `_names`, `MAX_NAMED`; `test_the_certificates_named_after_the_signers`);
-  genTime is read with `openssl.token_time`, and a critical extension of the TSTInfo other than qcStatements is `not_read`
-  (`test_the_time_and_the_extensions_of_a_token`); without a path, a weak key that is of no path is `path` and not `key`
+  genTime is read with `openssl.token_time`, and a critical extension of the TSTInfo, or one that is not of the form of
+  an Extension, is `not_read` (`test_the_time_and_the_extensions_of_a_token`, `test_an_extension_of_a_token`); without a path, a weak key that is of no path is `path` and not `key`
   (`test_keys_and_digests`, the rows after `k1`); `read_record` looks at the version before the shape (`test_shapes`).
 - The function `token_check` gives answers `not_read` for a hash name that is not in `OIDS` (`sha1`); it raised KeyError
   (`test_what_is_proven_false`). No record reaches it with such a name.

@@ -19,6 +19,7 @@ import urllib.request
 
 import _common  # noqa: F401
 from nucleo import evidence_record as E
+from nucleo import openssl as O
 from nucleo import rfc3161 as T
 
 COMMIT = "83af6c8bab2ea6882ed4901d5cdcb6893b53c8f7"   # of 2026-12-21
@@ -150,6 +151,32 @@ class Records(unittest.TestCase):
                     self.assertEqual(self.ask(der, [b"other data"], None, now)["outcome"], "violated")
                     bad = der[:-1] + bytes([der[-1] ^ 1])
                     self.assertNotEqual(self.ask(bad, data, own_anchors(record), now)["outcome"], "verified")
+
+    def test_rule_10_on_each_time_stamp(self):
+        """the numbers of README.md, "A check by openssl", rule 10: none of these tokens is refused by it"""
+        stamps, tokens = 0, {}
+        for name, (_, _, why) in RECORDS.items():
+            if why != "shape":
+                for chain in E.read_record(read(name)).chains:
+                    for s in chain:
+                        stamps, tokens[s.token] = stamps + 1, s.time.gen_time // 10 ** 6
+        qc, written, named, carried, taken = 0, 0, 0, 0, 0
+        for token, at in tokens.items():
+            parts = T._read(token)
+            extensions = [O._inside(e, 0x30) for f in parts.tst[5:] if f[0] == 0xA1 for e in O._inside(f, 0xA1)]
+            self.assertEqual({O._oid(e[0][1]) for e in extensions} - {"1.3.6.1.5.5.7.1.3"}, set())
+            qc, written = qc + bool(extensions), written + any(e[1:-1] == [(0x01, b"\0")] for e in extensions)
+            ids = max((ids for _, ids in T._essids(parts)), key=len)
+            named += len(ids) > 1
+            carried += len(ids) > 1 and all(any(T._names(i, kind, c) for c in parts.certificates)
+                                            for kind, ids in T._essids(parts) for i in ids)
+            self.assertIsNone(T._form_problem(token, parts))
+            anchors = b"".join(map(T._pem, parts.certificates))   # its own: see own_anchors
+            got = T.token_check(anchors, env=dict(os.environ), timeout=60)(
+                token, T.HASHES[O.token_imprint(T.reply_of(token))[0]], O.token_imprint(T.reply_of(token))[1], at + 1)
+            self.assertNotIn(got[1], ("not_read", "signer_attributes"))
+            taken += len(ids) > 1 and got[0] == "verified"
+        self.assertEqual((stamps, len(tokens), qc, written, named, carried, taken), (73, 31, 17, 7, 11, 11, 4))
 
     def test_the_line_ends_of_the_bsi_record(self):
         """the file of its data was committed to DSS with LF line ends; the record covers it with CR LF"""

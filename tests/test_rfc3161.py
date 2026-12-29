@@ -395,23 +395,41 @@ class Check(Tokens):
 
     def test_the_time_and_the_extensions_of_a_token(self):
         """genTime in the form of RFC 3161 2.4.2 (OpenSSL 3 takes one without seconds, OpenSSL 4 does not); a critical
-        extension of the TSTInfo that is not known is a refusal (rule 10), qcStatements is known"""
+        extension of the TSTInfo is a refusal (rule 10)"""
         token = self.token()
         self.assertEqual(self.check(self.again(token, lambda f: f)), OK)   # the control: signed again as it is
 
         def ext(kind, *critical):
             return lambda f: f + [(0xA1, tlv(0x30, tlv(0x06, kind) + b"".join(critical) + tlv(0x04, b"\x05\x00")))]
-        qc, true = bytes.fromhex("2b06010505070103"), b"\x01\x01\xff"
+        true = b"\x01\x01\xff"
         for change, want in (
                 (lambda f: f[:4] + [(0x18, f[4][1][:12] + b"Z")] + f[5:], (NO, "not_read")),
                 (lambda f: f[:4] + [(0x18, f[4][1][:14] + b"+0100")] + f[5:], (NO, "not_read")),
                 (lambda f: f[:4] + [(0x18, f[4][1][:14] + b".5Z")] + f[5:], OK),
-                (ext(b"\x2a\x03"), OK), (ext(b"\x2a\x03", true), (NO, "not_read")), (ext(qc, true), OK), (ext(qc), OK),
-                (ext(b"\x2a\x03", b"\x01\x01\x00"), OK), (ext(b"\x2a\x03", true, true), (NO, "not_read")),
-                (ext(qc, true, true), (NO, "not_read")),
+                (ext(b"\x2a\x03"), OK), (ext(b"\x2a\x03", true), (NO, "not_read")),
                 (lambda f: f[:5], OK), (lambda f: ext(b"\x2a\x03", true)(f[:5]), (NO, "not_read")),   # right after genTime
                 (lambda f: f + [(0xA1, tlv(0x30, true + tlv(0x04, b"")))], (NO, "not_read"))):
             self.assertEqual(self.check(self.again(token, change)), want)
+
+    def test_an_extension_of_a_token(self):
+        """rule 10: `critical` left out or FALSE is taken, TRUE is `critical_extension`, any other form is `not_read`; the
+        same for qcStatements, which ETSI EN 319 422 V1.1.1 9.1 says is not to be marked critical, and one not known"""
+        token, false, true, value = self.token(), b"\x01\x01\x00", b"\x01\x01\xff", tlv(0x04, b"\x05\x00")
+        for oid in (tlv(0x06, bytes.fromhex("2b06010505070103")), tlv(0x06, b"\x2a\x03")):
+            for member, want in (
+                    (oid + value, None), (oid + false + value, None), (oid + true + value, "critical_extension"),
+                    # an INTEGER, a BOOLEAN of no octet, of two, of another value
+                    (oid + b"\x02\x01\xff" + value, "not_read"), (oid + b"\x01\x00" + value, "not_read"),
+                    (oid + b"\x01\x02\xff\xff" + value, "not_read"), (oid + b"\x01\x01\x01" + value, "not_read"),
+                    (oid + false + false + value, "not_read"), (oid + true + true + value, "not_read"),
+                    (oid + true, "not_read"), (oid, "not_read"), (true + value, "not_read"),
+                    (oid + tlv(0x0c, b"x"), "not_read"), (oid + true + tlv(0x0c, b"x"), "not_read")):
+                with self.subTest(member.hex()):
+                    changed = self.again(token, lambda f: f + [(0xA1, tlv(0x30, member))])
+                    self.assertEqual(T.token_problem(changed, self.der("tsa"), [], [], lambda tops, below: True), want)
+                    self.assertEqual(self.check(changed), (NO, "not_read") if want else OK)
+                    second = self.again(token, lambda f: f + [(0xA1, tlv(0x30, oid + value) + tlv(0x30, member))])
+                    self.assertEqual(T.token_problem(second, self.der("tsa"), [], [], lambda tops, below: True), want)
 
     def test_the_signed_attributes(self):
         """what `ts -verify` reads and `cms -verify` does not"""
