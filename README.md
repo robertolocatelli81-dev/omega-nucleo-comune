@@ -559,6 +559,12 @@ it after reading), floats as Python floats.
      below carry every certificate they name. The named certificate may be an anchor itself. **An anchor, or another
      certificate, that is not named and has the subject of one that is** (a cross-certificate, a root made again with the same
      key) is not used: it would be another way up, and would hide that the named one is on none.
+     **Valid tokens this rule refuses**, known and left so. Against a search of every path, on 1802 forms made for it
+     (2026-12-29), 13 are refused and could be taken; none is taken that should be refused, and the order of the
+     certificates never counts. One has nine identifiers after the signer's: the limit bounds the paths to try. Twelve name
+     a cross-certificate or a root when the anchor the caller gave is the other of the two, with the same subject and key: to
+     take them is to use a certificate that is not named in the place of the one that is. The caller who gives the named one
+     as an anchor has them taken. None of the real tokens measured below is refused for either.
      `ts -verify` builds one path without looking at the names and then compares, so with two certificates of one issuer it
      can refuse, by their order, a token this rule takes.
    `signer`, `anchors` and `others` are certificates in DER, `others` those a path may go through, and
