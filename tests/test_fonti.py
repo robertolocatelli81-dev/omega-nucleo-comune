@@ -3,7 +3,9 @@
 """fonti.py (README "Sources that move", omega-sources/1): the closed format, the value of each kind, the exit codes.
 No test goes on the network: the requests are answered by a table."""
 import copy
+import hashlib
 import http.client
+import io
 import json
 import os
 import random
@@ -11,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import _common
 import fonti as F
@@ -247,6 +250,22 @@ class TestFetch(unittest.TestCase):
             self.opener(e)
             with self.assertRaises(F.Unreachable):
                 F.fetch("https://api.github.com/x")
+
+    def test_an_answer_shorter_than_its_content_length_is_unreachable(self):
+        """a cut file has another SHA-256: it would be told as a source that changed"""
+        for declared, body, digest, want in ((3, b"abc", True, hashlib.sha256(b"abc").hexdigest()), (9, b"abc", True, None),
+                                             (2, b"{}", False, {}), (3, b"{}", False, None), (None, b"{}", False, {})):
+            head = b"" if declared is None else b"Content-Length: %d\r\n" % declared
+            sock = mock.Mock(makefile=lambda *a, raw=b"HTTP/1.1 200 OK\r\n" + head + b"\r\n" + body: io.BytesIO(raw))
+            answer = http.client.HTTPResponse(sock)
+            answer.begin()
+            self.opener(answer)
+            with self.subTest(declared=declared, body=body):
+                if want is None:
+                    with self.assertRaises(F.Unreachable):
+                        F.fetch("https://x.example/f", digest=digest)
+                else:
+                    self.assertEqual(F.fetch("https://x.example/f", digest=digest), want)
 
     def test_too_large_answers_are_unreachable(self):
         self.opener(self.Body([b" " * ((16 << 20) - 2), b"{}"]))

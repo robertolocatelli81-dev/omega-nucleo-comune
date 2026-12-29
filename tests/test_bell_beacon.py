@@ -196,7 +196,7 @@ class Cids(unittest.TestCase):
             "padding": good.text + "=",
             "bits left over": good.text + "a",
             "cut": good.text[:-3],
-            "version 0": b32(b"\x00" + raw[1:]),
+            "version 0": b32(b"\x00" + raw[1:]),   # classe-ok: C179 the version is always 1
             "codec raw": b32(bytes([1, 0x55]) + raw[2:]),
             "length short": b32(raw[:3] + bytes([63]) + raw[4:-1]),
             "trailing byte": b32(raw + b"\x00"),

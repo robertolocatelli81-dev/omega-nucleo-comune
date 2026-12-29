@@ -255,6 +255,16 @@ class Check(Tokens):
             for token in (up, self.token(certs=("sub",), more=chain)):
                 self.assertTrue(self.by_ts(token, a))
                 self.assertEqual(self.check(token, a), OK)
+        # for a work whose paths may end in an intermediate: the anchors are the named one and its twin, the token has the
+        # named root, and the twin takes nothing away
+        def stands(tops, below):
+            files = [self.put(n, b"".join(T._pem(c) for c in certs)) for n, certs in (("a.pem", tops), ("b.pem", below))]
+            return C.run(["verify", "-partial_chain", "-CAfile", files[0], *(["-untrusted", files[1]] if below else []),
+                          self.p("tsa.crt")]).returncode == 0
+        tsa, sub, root = (self.der(c) for c in ("tsa", "sub", "root"))
+        for a in itertools.permutations((sub, self.der("sub2"))):
+            for others in itertools.permutations((tsa, sub, root)):
+                self.assertIsNone(T.token_problem(up, tsa, a, others, stands))
         both = self.token(certs=("sub", "sub2"), more=chain)                    # no path holds the two
         self.assertFalse(self.by_ts(both))
         # the root's key certified by another root: the same answer in every order of the anchors and of the certificates

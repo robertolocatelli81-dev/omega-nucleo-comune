@@ -116,6 +116,8 @@ def fetch(url: str, *, digest: bool = False):
                 if n > (MAX_BODY if digest else 16 << 20):
                     raise Unreachable("body too large")
                 h.update(chunk) if digest else body.extend(chunk)
+            if getattr(r, "length", None):   # what is left of Content-Length: read(n) ends a cut answer without an error
+                raise Unreachable("the answer is cut: fewer octets than its Content-Length")
     except Unreachable:
         raise
     except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as e:   # a broken answer is unreachable
@@ -192,7 +194,7 @@ def main(argv=None) -> int:
         if not stat.S_ISREG(os.stat(argv[1]).st_mode):   # a FIFO would block the open below
             raise Refused("not a regular file")
         with open(argv[1], "rb") as f:
-            raw = f.read((1 << 20) + 1)
+            raw = f.read((1 << 20) + 1)   # classe-ok: C190 a local file, not an answer from the network
         if len(raw) > 1 << 20:
             raise Refused("the file is larger than 1 MiB")
         sources = load(raw.decode("utf-8"))

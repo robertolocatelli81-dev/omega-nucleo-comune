@@ -343,7 +343,7 @@ class TheCoreSaysNothingElse(unittest.TestCase):
         for word in (r"\bprint\(", r"\blogging\b", r"\bsys\.std(out|err)\b", r"\bwarnings\b", r"getenv"):
             self.assertIsNone(re.search(word, every), word)
         # 0.3.0: anchors_above reads the caller's anchors and writes certificates in the caller's private folder
-        opened = {n: re.findall(r"(?<![.\w])open\(.*", s) for n, s in src.items()}
+        opened = {n: re.findall(r"(?<![.\w])open\([^#\n]*[^#\s]", s) for n, s in src.items()}
         self.assertEqual({n: lines for n, lines in opened.items() if lines},
                          {"openssl.py": ['open(ca_file, "rb") as f:', 'open(path, "wb") as f:'],
                           # 0.11.0: in a private folder of its own, the token and the certificates; the signer openssl wrote
