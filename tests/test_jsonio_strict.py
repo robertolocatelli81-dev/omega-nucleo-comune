@@ -5,8 +5,10 @@
 Each class has its positive control: json_loads_bounded (0.1.0) accepts it, so the test can tell the two apart."""
 import json
 import random
+import re
 import sys
 import unittest
+from unittest import mock
 
 import _common  # noqa: F401
 from nucleo.jsonio import (MAX_INT_DIGITS, MAX_JSON_DEPTH, REASONS, JsonRefused, json_loads_bounded,
@@ -237,6 +239,38 @@ class PositiveControlOnTheBoundedLoader(unittest.TestCase):
         self.assertEqual(json_loads_bounded('{"a":1}'.encode("utf-16")), {"a": 1})
         with self.assertRaises(RecursionError):
             json_loads_bounded("[" * 200000 + "]" * 200000, max_depth=10 ** 6)
+
+
+class DigitsOfOtherScripts(unittest.TestCase):
+    """json without its C module, up to Python 3.11, read a digit of any script as a digit: {"a": 1\uff16} was 16 there
+    and not JSON elsewhere. That reader is put back here on every Python."""
+
+    TEXTS = [t % d for d in "\uff16\u0666\u096c\U0001d7d4" for t in
+             ("1%s", '{"a": 1%s}', "[-1%s]", "1.%s", "1.5%s", "1e%s", "1e+1%s", "0.1e-1%s")]
+
+    def _old_reader(self):
+        number = re.compile(r"(-?(?:0|[1-9]\d*))(\.\d+)?([eE][-+]?\d+)?", re.VERBOSE | re.MULTILINE | re.DOTALL)
+        for target, name, value in ((json.scanner, "NUMBER_RE", number),
+                                    (json.scanner, "make_scanner", json.scanner.py_make_scanner)):
+            patch = mock.patch.object(target, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_refused_by_the_reader_of_this_python(self):
+        for text in self.TEXTS:
+            with self.subTest(text=ascii(text)), self.assertRaises(JsonRefused):
+                json_loads_strict(text)
+
+    def test_refused_by_the_reader_written_in_python(self):
+        self._old_reader()
+        self.assertEqual(json.loads("1\uff16", parse_int=int), 16)      # positive control: this reader takes it (with a
+        # hook json.loads makes a new decoder; without, it keeps the one made at import)
+        for text in self.TEXTS:
+            for form in (text, text.encode("utf-8")):
+                with self.subTest(text=ascii(text)), self.assertRaises(JsonRefused) as c:
+                    json_loads_strict(form)
+                self.assertEqual(c.exception.reason, "not_json")
+        self.assertEqual(json_loads_strict('{"\uff16": [16, -1.5e1, "\uff16"]}'), {"\uff16": [16, -15.0, "\uff16"]})
 
 
 if __name__ == "__main__":

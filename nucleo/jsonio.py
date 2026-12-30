@@ -167,7 +167,15 @@ def _constant(name):
     raise JsonRefused("non_json_constant", name)
 
 
+def _ascii_digits(text):
+    """json without its C module, up to Python 3.11 (PyPy 3.10 is one), takes a digit of any script for a digit, and so do
+    int and float: RFC 8259 section 6 has 0-9 only"""
+    if not text.isascii():
+        raise JsonRefused("not_json", "a digit that is not 0-9")
+
+
 def _float(text):
+    _ascii_digits(text)
     v = float(text)
     if v - v != 0:                                 # inf or nan: 1e400 would become inf in silence
         raise JsonRefused("number_not_finite", "%d characters" % len(text))
@@ -175,6 +183,7 @@ def _float(text):
 
 
 def _int(text):
+    _ascii_digits(text)
     digits = len(text) - text.startswith("-")
     if digits > MAX_INT_DIGITS:                    # checked before int(): no quadratic conversion, the same on every Python
         raise JsonRefused("integer_too_long", "%d digits" % digits)

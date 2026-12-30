@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `json_loads_strict` refuses a number with a digit that is not 0-9 (`not_json`). The json of Python without its C module,
+  up to Python 3.11 (PyPy 3.10 is one), takes a digit of any script, and `{"a": 1６}` was read there as 16; with the C
+  module it was already refused. Test: `DigitsOfOtherScripts` in `tests/test_jsonio_strict.py`, which puts that reader back.
+
 ## 0.11.0 (2026-12-30)
 
 - `nucleo/evidence_record.py`, new: the rule "Evidence records" of README.md. `verify_record` answers `verified`,
