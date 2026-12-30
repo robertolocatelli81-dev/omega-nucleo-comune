@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.11.0 (2026-12-29)
+## 0.11.0 (2026-12-30)
 
 - `nucleo/evidence_record.py`, new: the rule "Evidence records" of README.md. `verify_record` answers `verified`,
   `violated` or `not_established` for an EvidenceRecord of RFC 4998 in DER and the data it is of; `next_imprint` and
@@ -29,8 +29,8 @@
 - `SOURCES.json` pins the folder of the records of EU DSS.
 - `fonti.py`: an answer cut before its Content-Length is `Unreachable`; its SHA-256 was told as that of a source that
   changed (`test_an_answer_shorter_than_its_content_length_is_unreachable`).
-- CI: on macOS Python 3.9 and 3.14, no longer the versions between them nor macOS 15 on Arm (macOS 15 stays, on Intel); the author runs 3.9 to 3.14 on a
-  Mac before a release. No limit any more on the jobs that run at once: it held back Linux and Windows too.
+- CI: macOS on Intel alone, 15 with Python 3.9 and 26 with 3.14; no longer on Apple chips: the author runs 3.9 to 3.14 on
+  a Mac with one before a release. No limit any more on the jobs that run at once: it held back Linux and Windows too.
 
 ## 0.10.0 (2026-12-26)
 
