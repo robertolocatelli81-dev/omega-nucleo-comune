@@ -14,7 +14,10 @@
 - After review, before any tag (9a77fd5 was the commit reviewed): the certificates signingCertificate names after the
   signer's are checked to be of the path (`_essids`, `_names`, `MAX_NAMED`; `test_the_certificates_named_after_the_signers`);
   genTime is read with `openssl.token_time`, and a critical extension of the TSTInfo, or one that is not of the form of
-  an Extension, is `not_read` (`test_the_time_and_the_extensions_of_a_token`, `test_an_extension_of_a_token`); without a path, a weak key that is of no path is `path` and not `key`
+  an Extension, is `not_read` (`test_the_time_and_the_extensions_of_a_token`, `test_an_extension_of_a_token`), and so is
+  a policy, a serialNumber, an ordering, a nonce or the identifier of an extension that is not DER: `cms -verify` does
+  not read the TSTInfo, and `ts -verify` refuses them (`test_the_members_of_the_tstinfo_nothing_else_reads`); without a
+  path, a weak key that is of no path is `path` and not `key`
   (`test_keys_and_digests`, the rows after `k1`); `read_record` looks at the version before the shape (`test_shapes`).
 - The function `token_check` gives answers `not_read` for a hash name that is not in `OIDS` (`sha1`); it raised KeyError
   (`test_what_is_proven_false`). No record reaches it with such a name.
@@ -26,7 +29,7 @@
   (`test_a_named_certificate_with_a_twin`; it was `signer_attributes`).
 - `rfc3161.token_of(reply)` and `openssl.token_imprint(reply)`, new. Inside `openssl.py`, a bound of rule 8 is now told apart from bytes that are not
   DER; the functions there answer as before.
-- `SOURCES.json` pins the folder of the records of EU DSS.
+- `SOURCES.json` pins the folder of the records of EU DSS and the status of RFC 5035.
 - `fonti.py`: an answer cut before its Content-Length is `Unreachable`; its SHA-256 was told as that of a source that
   changed (`test_an_answer_shorter_than_its_content_length_is_unreachable`).
 - CI: macOS on Intel alone, 15 with Python 3.9 and 26 with 3.14; no longer on Apple chips: the author runs 3.9 to 3.14 on

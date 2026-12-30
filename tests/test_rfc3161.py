@@ -232,7 +232,8 @@ class Check(Tokens):
             # openssl sorts the anchors by subject alone: which of `root` and `again` it takes is of the system's qsort
             orders = list(itertools.permutations(anchors))
             self.assertEqual({self.check(on, a) for a in orders}, {OK}, anchors)
-            self.assertTrue(any(self.by_ts(on, a) for a in orders), anchors)
+            # one subject twice: by the order; else in every order
+            self.assertTrue((any if "again" in anchors else all)(self.by_ts(on, a) for a in orders), anchors)
         with mock.patch.object(T, "_ders", side_effect=ValueError):   # a certificate that is not read is no path
             self.assertEqual(self.check(on), (NO, "signer_attributes"))
 
@@ -425,13 +426,51 @@ class Check(Tokens):
                     (oid + b"\x01\x02\xff\xff" + value, "not_read"), (oid + b"\x01\x01\x01" + value, "not_read"),
                     (oid + false + false + value, "not_read"), (oid + true + true + value, "not_read"),
                     (oid + true, "not_read"), (oid, "not_read"), (true + value, "not_read"),
-                    (oid + tlv(0x0c, b"x"), "not_read"), (oid + true + tlv(0x0c, b"x"), "not_read")):
+                    (oid + tlv(0x0c, b"x"), "not_read"), (oid + true + tlv(0x0c, b"x"), "not_read"),
+                    (tlv(0x0c, oid[2:]) + value, "not_read")):   # the octets of the identifier, in another type
                 with self.subTest(member.hex()):
                     changed = self.again(token, lambda f: f + [(0xA1, tlv(0x30, member))])
                     self.assertEqual(T.token_problem(changed, self.der("tsa"), [], [], lambda tops, below: True), want)
                     self.assertEqual(self.check(changed), (NO, "not_read") if want else OK)
                     second = self.again(token, lambda f: f + [(0xA1, tlv(0x30, oid + value) + tlv(0x30, member))])
                     self.assertEqual(T.token_problem(second, self.der("tsa"), [], [], lambda tops, below: True), want)
+
+    def test_the_members_of_the_tstinfo_nothing_else_reads(self):
+        """policy, serialNumber, ordering, nonce and the extnID of an extension are DER, else `not_read`: `cms -verify`
+        takes the TSTInfo as octets. `ts -verify` refuses them too; OpenSSL 3.0.22 takes a BOOLEAN of one octet 01, an
+        identifier of 129 octets and a negative serialNumber"""
+        token = self.token()
+        self.assertEqual([t for t, _ in O._tst_fields(T.reply_of(token))], [0x02, 0x06, 0x30, 0x02, 0x18, 0x02])   # a nonce
+
+        def at(i, tag, v):
+            return lambda f: f[:i] + [(tag, v)] + f[i + 1:]
+
+        def ext(kind):
+            return lambda f: f + [(0xA1, tlv(0x30, tlv(0x06, kind) + tlv(0x04, b"\x05\x00")))]
+
+        def order(v):
+            return lambda f: f[:5] + [(0x01, v)] + f[5:]
+        for change, ours, theirs in (
+                (lambda f: f, True, True),
+                (at(1, 0x06, b""), False, False), (at(1, 0x06, b"\x2a\x83"), False, False),
+                (at(1, 0x06, b"\x2a\x80\x03"), False, False), (at(1, 0x06, b"\x2a" * 129), False, None),   # OID_OCTETS
+                (at(3, 0x02, b""), False, False), (at(3, 0x02, b"\x00\x01"), False, False),
+                (at(3, 0x02, b"\xff\x80"), False, False), (at(3, 0x02, b"\x00\x80"), True, True),
+                (at(3, 0x02, b"\xff\x7f"), True, None), (at(3, 0x02, b"\x00"), True, True),
+                (at(3, 0x02, b"\xff"), True, None),
+                (at(5, 0x02, b""), False, False), (at(5, 0x02, b"\x00\x01"), False, False),
+                (at(5, 0x02, b"\xff\xff"), False, False), (at(5, 0x02, b"\x01\x00"), True, True),
+                (order(b"\x00"), True, True), (order(b"\xff"), True, True), (order(b""), False, False),
+                (order(b"\xff\xff"), False, False), (order(b"\x01"), False, None),
+                (ext(b"\x2a\x03"), True, True), (ext(b""), False, False), (ext(b"\x2a\x83"), False, False),
+                (ext(b"\x2a\x80\x03"), False, False)):
+            changed = self.again(token, change)
+            with self.subTest(O._tst_fields(T.reply_of(changed))[1:]):
+                self.assertEqual(self.check(changed), OK if ours else (NO, "not_read"))
+                self.assertEqual(T.token_problem(changed, self.der("tsa"), [], [], lambda tops, below: True),
+                                 None if ours else "not_read")
+                if theirs is not None:   # None: taken by 3.0.22, and not asked of every openssl
+                    self.assertEqual(self.by_ts(changed), theirs)
 
     def test_the_signed_attributes(self):
         """what `ts -verify` reads and `cms -verify` does not"""

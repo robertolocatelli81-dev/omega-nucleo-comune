@@ -442,7 +442,9 @@ che signingCertificate nomina dopo quello del firmatario deve essere del percors
 non c'è percorso), dopo aver tolto i certificati non nominati con lo stesso soggetto. In più (RFC 5035 §3, `_limited`), se
 i nomi sono più di uno ogni emittente che non è un'ancora deve essere nominato. `token_problem` è questa parte da sola, per
 i lavori che verificano firma e percorso a modo loro (regola 10). **Più stretto di `ts -verify`:** genTime solo nella forma di RFC 3161 §2.4.2 su ogni OpenSSL;
-un'estensione critica del TSTInfo, qualunque sia, non si legge (`ts -verify` la accetta).
+un'estensione critica del TSTInfo, qualunque sia, non si legge (`ts -verify` la accetta). I membri del TSTInfo che
+`cms -verify` non legge (policy, serialNumber, ordering, nonce, identificatore di un'estensione) devono essere DER, come
+per `ts -verify`; in più un ordering di un ottetto 01 non si legge (`ts -verify` 3.0.22 lo accetta).
 **Scelte dove il testo della RFC è aperto**, ognuna misurata sui 28 file: un primo elenco di un solo hash non si ri-hasha
 (ri-hasharlo non corrisponde a nessuna delle marche di quei file); nel rinnovo dell'albero H(d) e H(catene) si uniscono come
 sono (così in tutti i file che ne hanno uno) e si accetta anche l'ordine binario dell'errata 7411, dicendolo; un elenco non

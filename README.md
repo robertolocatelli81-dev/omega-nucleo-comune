@@ -512,7 +512,7 @@ it after reading), floats as Python floats.
      names the certificate the signature was checked with (RFC 3161 §2.4.2, RFC 5816), its issuer and serial number too when
      given; the field `tsa`, when there, is one of the names of that certificate, two directory names being compared as
      openssl does (white space and ASCII case do not count);
-   - the TSTInfo: rule 7, and the first two points of rule 10, else `not_read`;
+   - the TSTInfo: rule 7, its members in DER and the first two points of rule 10, else `not_read`;
    - rules 5 and 6 on the day of `at`: the digests of the signature, the keys of signer, path and anchors;
    - `openssl verify -purpose timestampsign -attime at`: the path to one of `anchors`, each certificate valid at `at`, the
      signer's with timeStamping alone and critical; then rule 3. Without a path the word is `key` when a key rule 6
@@ -526,7 +526,11 @@ it after reading), floats as Python floats.
 10. **Three things of a token that a good signature and a good path do not say** (0.11.0). A work that verifies the signature
    and the path of a token in its own way calls `rfc3161.token_problem(token, signer, anchors, others, stands)`, `token` the
    ContentInfo, and refuses the token when the answer is not None. It is the code of rule 9, not a second one. The answer
-   is `not_read`, or the first that is found of:
+   is `not_read`, or the first that is found of the three below. `not_read` is also a TSTInfo whose policy, or the
+   identifier of an extension, is not an OBJECT IDENTIFIER in DER, whose serialNumber or nonce is not an INTEGER in its
+   shortest form, or whose ordering is not a BOOLEAN of one octet 00 or FF: `cms -verify` takes the TSTInfo as octets, so
+   nothing else reads them. `ts -verify` refuses these too (OpenSSL 3.0.22 and 4.1.1), but for an ordering of one octet
+   01, which 3.0.22 takes (`test_the_members_of_the_tstinfo_nothing_else_reads`).
    - `gen_time`: genTime has not the form of rule 7. "GeneralizedTime values MUST include seconds" and "The syntax is:
      YYYYMMDDhhmmss[.s...]Z" (RFC 3161 §2.4.2). OpenSSL 3.0.22 takes one without seconds, without `Z` or with an offset
      (`+0100`); 4.1.1 one with an offset.
@@ -573,7 +577,7 @@ it after reading), floats as Python floats.
    `signer`, `anchors` and `others` are certificates in DER, `others` those a path may go through, and
    `stands(tops, below)` answers whether a valid path ends in one of `tops` going through `below` alone, both parts of what
    was given; it is asked only when the token names more than its signer.
-   Measured on 2026-12-29 on the tokens of the evidence records of EU DSS that `tests/test_dss_records.py` reads (73, of
+   Measured on 2026-12-30 on the tokens of the evidence records of EU DSS that `tests/test_dss_records.py` reads (73, of
    which 31 different; `test_rule_10_on_each_time_stamp`, with the files in the folder `NUCLEO_DSS` names): none is refused
    by the first two points; 17 have an extension in the TSTInfo, always qcStatements, never critical, and 7 of the 17 write
    FALSE; 11 name more than the signer. With their own certificates as anchors 4 of the 11 are `verified`; the other 7 have
@@ -770,7 +774,8 @@ Where each function comes from and what changed: DIFFERENZE.md.
   named by the token that do not agree with its path.
 - Before the release, after review (commit 9a77fd5 was not tagged): `token_check` answered `verified` for a token whose
   signingCertificate names, after the signer's, a certificate that is on no path, where `ts -verify` refuses it ("ess
-  cert id not found"); for a genTime without seconds on OpenSSL 4.1.1; for a critical extension. A
+  cert id not found"); for a genTime without seconds on OpenSSL 4.1.1; for a critical extension; for a policy, a
+  serialNumber, an ordering, a nonce or the identifier of an extension that is not DER, which `ts -verify` refuses. A
   record of another version with other fields was `shape`, a violation, and is `version`, not established.
 
 ## 0.10.0 (dated 2026-12-26, the day of its last changes; released when the tag `v0.10.0` has its GitHub release)
