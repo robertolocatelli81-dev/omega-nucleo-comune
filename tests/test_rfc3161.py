@@ -229,8 +229,10 @@ class Check(Tokens):
         self.do("x509", "-req", "-in", self.p("again.csr"), "-signkey", self.p("root.key"), "-set_serial", "10", "-days",
                 "3650", "-extfile", self.p("ext.cnf"), "-extensions", "ca", "-out", self.p("again.crt"))
         for anchors in (("sub", "root"), ("root", "twin", "again")):
-            self.assertEqual(self.check(on, anchors), OK, anchors)
-            self.assertTrue(self.by_ts(on, anchors), anchors)
+            # openssl sorts the anchors by subject alone: which of `root` and `again` it takes is of the system's qsort
+            orders = list(itertools.permutations(anchors))
+            self.assertEqual({self.check(on, a) for a in orders}, {OK}, anchors)
+            self.assertTrue(any(self.by_ts(on, a) for a in orders), anchors)
         with mock.patch.object(T, "_ders", side_effect=ValueError):   # a certificate that is not read is no path
             self.assertEqual(self.check(on), (NO, "signer_attributes"))
 
