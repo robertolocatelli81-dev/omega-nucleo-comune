@@ -35,7 +35,7 @@ class Tokens(unittest.TestCase):
         self.cert("root", "r", "ca", key="p256", days="3650")
         self.cert("sub", "s", "ca", "root", key="p256", days="3650")
         self.cert("tsa", "t", "tsa", "sub", key="p256")   # 2 days
-        self.now = int(time.time()) + 5
+        self.now = int(time.time()) + 600   # after every certificate a slow machine makes in one test (300 s in the CI)
 
     def token(self, by="tsa", imprint=IMPRINT, name="sha256", certs=("sub",), signed="sha256", more=""):
         q, r = self.p("q.tsq"), self.p("r.tsr")
