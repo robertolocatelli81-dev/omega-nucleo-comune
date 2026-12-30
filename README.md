@@ -218,7 +218,7 @@ obsoleted or updated).
 | not `str`, `bytes` or `bytearray` | `input_type` | ours |
 | bytes that are not UTF-8 | `not_utf8` (UTF-16/32 text that happens to decode as UTF-8 has NULs: `not_json` or `trailing_data`) | RFC 8259 §8.1 (MUST be UTF-8 between systems), RFC 7493 §2.1 |
 | a byte order mark (bytes EF BB BF, or U+FEFF first in a str) | `bom` | RFC 8259 §8.1: MUST NOT add one; a parser MAY ignore it, here it is refused |
-| not JSON text (grammar of RFC 8259; control characters in strings included) | `not_json` | RFC 8259 §2-§7 |
+| not JSON text (grammar of RFC 8259; control characters in strings included; from 0.11.1 on every Python also a digit that is not 0-9 in a number, and an escape `\u` that four of 0-9, A-F, a-f do not follow: the json of Python without its C module read them up to Python 3.11) | `not_json` (`1６` alone: `trailing_data` with the C module of json, `not_json` without it) | RFC 8259 §2-§7 |
 | anything but whitespace after the value | `trailing_data` | RFC 8259 §2 |
 | a member name twice in one object, at any level, after escapes (`"a"` = `"\u0061"`) | `duplicate_key` | RFC 8259 §4 says SHOULD be unique; RFC 7493 §2.3 MUST: here MUST |
 | `NaN`, `Infinity`, `-Infinity` | `non_json_constant` | RFC 8259 §6 (not permitted) |
@@ -761,6 +761,12 @@ falls in the same tick of the file system's clock moves neither size nor time. T
 a caller whose writers may run at the same time takes a lock they honour.
 
 Where each function comes from and what changed: DIFFERENZE.md.
+
+## 0.11.1 (dated 2026-12-30, the day of its last changes; released when the tag `v0.11.1` has its GitHub release)
+
+- `json_loads_strict`: a number with a digit that is not 0-9, and an escape `\u` that four hexadecimal digits do not
+  follow, are `not_json` on every Python. Without the C module of json, up to Python 3.11 (PyPy 3.10 is one), `{"a": 1６}`
+  was read as 16 and `"\u+041"` as `"A"`. With the C module no answer changes. Rule "Strict JSON".
 
 ## 0.11.0 (dated 2026-12-30, the day of its last changes; released when the tag `v0.11.0` has its GitHub release)
 

@@ -2,9 +2,21 @@
 
 ## 0.11.1 (2026-12-30)
 
-- `json_loads_strict` refuses a number with a digit that is not 0-9 (`not_json`). The json of Python without its C module,
-  up to Python 3.11 (PyPy 3.10 is one), takes a digit of any script, and `{"a": 1６}` was read there as 16; with the C
-  module it was already refused. Test: `DigitsOfOtherScripts` in `tests/test_jsonio_strict.py`, which puts that reader back.
+- `json_loads_strict` refuses a number with a digit that is not 0-9. The json of Python without its C module, up to
+  Python 3.11 (PyPy 3.10 is one), takes a digit of any script, and `{"a": 1６}` was read there as 16; with the C module it
+  was already refused. The reason is `not_json`, or `trailing_data` when the digit comes after a number that is the whole
+  text: `1６` alone is `trailing_data` with the C module and `not_json` without it. Test: `DigitsOfOtherScripts` in `tests/test_jsonio_strict.py`,
+  which puts that reader back.
+- `json_loads_strict` refuses an escape `\u` that four of 0-9, A-F, a-f do not follow (`not_json`). The same reader took the
+  four characters with `int(x, 16)`: `"\u+041"`, `"\u 041"`, `"\u0_41"` and `"\u００４１"` were `"A"` there, and
+  `"\u-041"` was a bare `ValueError`, against "nothing else is raised" of the rule; with the C module, and from Python 3.12
+  without it, they were already `not_json`. Tests: `EscapesWithoutFourHexDigits`, which puts that reader back, and
+  `WithoutTheCModule`, which runs both classes in a process where `_json` is taken away.
+- Measured on CPython 3.9 and 3.11 with `_json` taken away, on 150 000 texts made from eight JSON texts by random changes:
+  the same texts are read, with the same values, as with the C module (0.11.0: 3 080 differ; the first commit of 0.11.1,
+  64c43d8: 1 783, all with `\u`). On PyPy 3.10 (7.3.19) the same: none of the 150 000 differs.
+  The reason of a refusal is not always the same on the two readers: 1 680 of those texts are refused by both with two
+  reasons (`trailing_data` and `not_json` for 1 674 of them), as 278 were on 0.11.0.
 
 ## 0.11.0 (2026-12-30)
 

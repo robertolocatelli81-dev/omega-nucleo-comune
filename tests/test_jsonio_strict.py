@@ -4,8 +4,10 @@
 
 Each class has its positive control: json_loads_bounded (0.1.0) accepts it, so the test can tell the two apart."""
 import json
+import os
 import random
 import re
+import subprocess
 import sys
 import unittest
 from unittest import mock
@@ -250,8 +252,19 @@ class DigitsOfOtherScripts(unittest.TestCase):
 
     def _old_reader(self):
         number = re.compile(r"(-?(?:0|[1-9]\d*))(\.\d+)?([eE][-+]?\d+)?", re.VERBOSE | re.MULTILINE | re.DOTALL)
+        def decode_uxxxx(s, pos):                   # json/decoder.py up to Python 3.11
+            esc = s[pos + 1:pos + 5]
+            if len(esc) == 4 and esc[1] not in "xX":
+                try:
+                    return int(esc, 16)
+                except ValueError:
+                    pass
+            raise json.JSONDecodeError("Invalid \\uXXXX escape", s, pos)
+
         for target, name, value in ((json.scanner, "NUMBER_RE", number),
-                                    (json.scanner, "make_scanner", json.scanner.py_make_scanner)):
+                                    (json.scanner, "make_scanner", json.scanner.py_make_scanner),
+                                    (json.decoder, "scanstring", json.decoder.py_scanstring),
+                                    (json.decoder, "_decode_uXXXX", decode_uxxxx)):
             patch = mock.patch.object(target, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -271,6 +284,66 @@ class DigitsOfOtherScripts(unittest.TestCase):
                     json_loads_strict(form)
                 self.assertEqual(c.exception.reason, "not_json")
         self.assertEqual(json_loads_strict('{"\uff16": [16, -1.5e1, "\uff16"]}'), {"\uff16": [16, -15.0, "\uff16"]})
+
+
+class EscapesWithoutFourHexDigits(DigitsOfOtherScripts):
+    """The same reader took the four characters after a backslash-u with int(x, 16): a sign, a space, an underscore and the
+    digits of another script made a character there ("\\u+041" was "A"), and "\\u-041" was a bare ValueError of chr()."""
+
+    TEXTS = [t % e for e in ("+041", " 041", "0_41", "\uff10\uff10\uff14\uff11", "00\uff14\uff11", "004\u0661", "-041",
+                             "0x41", "041", "004", "", "004g", "00G1", "\t041", "+0_1")
+             for t in ('"\\u%s"', '{"\\u%s": 1}', '["a\\\\\\u%s"]', '"\\ud83d\\u%s"')]
+    KEPT = [('"\\u0041\\u00e9\\uD83D\\uDE00\\uabCD"', "A\u00e9\U0001f600\uabcd"), ('"\\\\u+041"', "\\u+041"),
+            ('"\\\\\\u0041"', "\\A"), ('"\\\\\\\\u-041 \\\\u"', "\\\\u-041 \\u"),
+            ('{"\\\\u": "\\\\u\uff10\uff10\uff14\uff11"}', {"\\u": "\\u\uff10\uff10\uff14\uff11"}),
+            ('"\\"\\\\u 041"', '"\\u 041'), ('"u+041 \\n\\/u"', "u+041 \n/u")]
+
+    def test_refused_by_the_reader_written_in_python(self):
+        self._old_reader()
+        self.assertEqual(json.loads('"\\u+041"', parse_int=int), "A")           # positive control: this reader takes it
+        for text in self.TEXTS:
+            for form in (text, text.encode("utf-8")):
+                with self.subTest(text=ascii(text)), self.assertRaises(JsonRefused) as c:
+                    json_loads_strict(form)
+                self.assertEqual(c.exception.reason, "not_json")
+        self.test_kept()
+
+    def test_kept(self):
+        for text, value in self.KEPT:
+            for form in (text, text.encode("utf-8")):
+                with self.subTest(text=ascii(text)):
+                    self.assertEqual(json_loads_strict(form), value)
+
+    def test_a_refusal_of_a_hook_keeps_its_reason(self):
+        self._old_reader()
+        for text, reason in (('{"a": 1, "a": 2}', "duplicate_key"), ("[NaN]", "non_json_constant"),
+                             ("1e400", "number_not_finite"), ("1" * (MAX_INT_DIGITS + 1), "integer_too_long")):
+            with self.subTest(text=text[:20]), self.assertRaises(JsonRefused) as c:
+                json_loads_strict(text)
+            self.assertEqual(c.exception.reason, reason)
+
+
+class WithoutTheCModule(unittest.TestCase):
+    """The reader this Python has when its C module `_json` is missing, in a process of its own: up to Python 3.11 it is the
+    one the two classes above put back."""
+
+    def test_both_classes_are_refused_and_the_rest_is_kept(self):
+        code = ("import sys; sys.modules['_json'] = None; sys.path[:0] = [%r, %r]\n"
+                "import json.scanner, test_jsonio_strict as t\n"
+                "assert json.scanner.c_make_scanner is None\n"
+                "n = 0\n"
+                "for text in t.DigitsOfOtherScripts.TEXTS + t.EscapesWithoutFourHexDigits.TEXTS:\n"
+                "    try:\n"
+                "        t.json_loads_strict(text)\n"
+                "    except t.JsonRefused:\n"
+                "        n += 1\n"
+                "for text, value in t.EscapesWithoutFourHexDigits.KEPT:\n"
+                "    assert t.json_loads_strict(text) == value, ascii(text)\n"
+                "print(n)\n" % (_common.ROOT, os.path.dirname(os.path.abspath(__file__))))
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, timeout=120)
+        self.assertEqual((r.returncode, r.stdout.strip()),
+                         (0, str(len(DigitsOfOtherScripts.TEXTS) + len(EscapesWithoutFourHexDigits.TEXTS)).encode()),
+                         r.stderr.decode("utf-8", "replace")[-600:])
 
 
 if __name__ == "__main__":
