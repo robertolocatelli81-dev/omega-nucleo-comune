@@ -762,7 +762,7 @@ a caller whose writers may run at the same time takes a lock they honour.
 
 Where each function comes from and what changed: DIFFERENZE.md.
 
-## 0.11.1 (dated 2026-12-30, the day of its last changes; released when the tag `v0.11.1` has its GitHub release)
+## 0.11.1 (dated 2026-12-31, the day of its last changes; released when the tag `v0.11.1` has its GitHub release)
 
 - `json_loads_strict`: a number with a digit that is not 0-9, and an escape `\u` that four hexadecimal digits do not
   follow, are `not_json` on every Python. Without the C module of json, up to Python 3.11 (PyPy 3.10 is one), `{"a": 1６}`

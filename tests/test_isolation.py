@@ -21,6 +21,9 @@ from nucleo.isolation import (REASONS, IsolationRefused, _is_batch, binomial_tai
                               run_isolation_test)
 
 ENV = {k: os.environ[k] for k in ("SYSTEMROOT", "SystemRoot", "PATH") if k in os.environ}
+# seconds for a party that is stopped by the time limit after it has done its part: 2 were too few to start Python and a
+# helper on a slow machine (macos-26-intel, run 52849799925), and the test failed without a defect of the code
+SLOW = 8
 
 HONEST = "import sys\nfor l in sys.stdin: print(int(l) & 0, flush=True)\n"
 # A writes its bit to a file per round; B waits for it and answers a XOR (x AND y) with a = 0: S = 4, marginals flat
@@ -303,7 +306,8 @@ class Programs(unittest.TestCase):
         return [sys.executable, "-I", p]
 
     def test_honest_pair_does_not_leak(self):
-        r = run_isolation_test(self.script("a.py", HONEST), self.script("b.py", HONEST), env=ENV, rounds=400)
+        r = run_isolation_test(self.script("a.py", HONEST), self.script("b.py", HONEST), env=ENV, rounds=400,
+                               round_timeout=20)
         self.assertFalse(r.leak)
         self.assertLessEqual(r.S, 2 + 1e-12)
 
@@ -343,7 +347,8 @@ class Programs(unittest.TestCase):
                  "timeout": "import sys,time\nfor l in sys.stdin: time.sleep(30)\n"}
         for reason, text in cases.items():
             with self.assertRaises(IsolationRefused) as c:
-                run_isolation_test(h, self.script(reason + ".py", text), env=ENV, rounds=8, round_timeout=1)
+                run_isolation_test(h, self.script(reason + ".py", text), env=ENV, rounds=8,
+                                   round_timeout=1 if reason == "timeout" else 20)
             self.assertEqual(c.exception.reason, reason)
         for argv in ([], "python3"):
             with self.assertRaises(IsolationRefused):
@@ -369,7 +374,7 @@ class Programs(unittest.TestCase):
         text = ("import sys,time\nsys.stdin.readline()\nwhile True: sys.stdout.buffer.write(b'0'*4096); "
                 "sys.stdout.buffer.flush(); time.sleep(0.01)\n")
         with self.assertRaises(IsolationRefused) as c:
-            run_isolation_test(h, self.script("endless.py", text), env=ENV, rounds=8, round_timeout=1)
+            run_isolation_test(h, self.script("endless.py", text), env=ENV, rounds=8, round_timeout=20)
         self.assertEqual(c.exception.reason, "bad_answer")
         self.assertEqual(str(c.exception), "bad_answer: B")
 
@@ -399,29 +404,29 @@ class Programs(unittest.TestCase):
                  "after": "for k, l in enumerate(sys.stdin):\n print(0, flush=True)\n if k == 39: print(0, flush=True)\n",
                  "late": "import time\nfor k, l in enumerate(sys.stdin):\n print(0, flush=True)\n"
                          " if k == 39: time.sleep(0.5); print(0, flush=True)\n"}
-        threads = threading.active_count()
+        threads = set(threading.enumerate())
         for name, body in cases.items():
             bad = self.script(name + ".py", "import sys\n" + body)
             for pair in ((h, bad), (bad, h)):
                 with self.assertRaises(IsolationRefused) as c:
-                    run_isolation_test(*pair, env=ENV, rounds=40, round_timeout=5)
+                    run_isolation_test(*pair, env=ENV, rounds=40, round_timeout=20)
                 self.assertEqual(str(c.exception), "bad_answer: " + ("B" if pair[0] is h else "A"), name)
             if name == "two":   # refused at the round after the second line, not after the last round
                 with open(seen) as f:
                     self.assertLessEqual(len(f.read()), 2 * 2 * 3)
         end = time.time() + 5   # every reader has ended, also the one that held lines nobody took
-        while threading.active_count() > threads and time.time() < end:
+        while set(threading.enumerate()) - threads and time.time() < end:
             time.sleep(0.05)
-        self.assertEqual(threading.active_count(), threads)
+        self.assertEqual(set(threading.enumerate()) - threads, set())   # those started here: one of an earlier test may end
         crlf = self.script("crlf.py", "import sys\nfor l in sys.stdin: sys.stdout.buffer.write(b'1\\r\\n'); "
                            "sys.stdout.buffer.flush()\n")
-        r = run_isolation_test(h, crlf, env=ENV, rounds=200)
+        r = run_isolation_test(h, crlf, env=ENV, rounds=200, round_timeout=20)
         self.assertEqual(r.counts[0][3], 0)   # a = 0, b = 1 read from "1\r\n": never the same
         for bad in (b"0 \n", b"1\r\r\n", b"\xef\xbb\xbf0\n", b"\n", b"00000000000\n", b"0"):
             text = ("import sys\nfor l in sys.stdin: sys.stdout.buffer.write(%r); sys.stdout.buffer.flush(); sys.exit()\n"
                     % (bad,))
             with self.assertRaises(IsolationRefused) as c:
-                run_isolation_test(h, self.script("bad.py", text), env=ENV, rounds=8, round_timeout=5)
+                run_isolation_test(h, self.script("bad.py", text), env=ENV, rounds=8, round_timeout=20)
             self.assertEqual(c.exception.reason, "bad_answer", bad)
 
     def test_refused_before_a_program_starts_and_without_its_arguments(self):
@@ -528,11 +533,11 @@ class Programs(unittest.TestCase):
     def test_without_the_group_or_the_job_the_helper_of_a_party_outlives_it(self):
         """The control of the test below: with the group (POSIX) or the job (Windows) taken away, the helper is found
         running after the return. So that test sees a helper that is not stopped, on each system."""
-        h, threads = self.script("h.py", HONEST), threading.active_count()
+        h, threads = self.script("h.py", HONEST), set(threading.enumerate())
         off = mock.patch("os.killpg") if os.name != "nt" else mock.patch.object(isolation, "_Job", return_value=None)
         with off as m, self.assertRaises(IsolationRefused) as c:
             run_isolation_test(h, self.marked("exits", self.HELPER % self.d + "sys.stdin.readline()\n"), env=ENV,
-                               rounds=100, round_timeout=2)
+                               rounds=100, round_timeout=SLOW)
         self.assertEqual(c.exception.reason, "timeout")
         self.assertTrue(m.called)
         (helper,) = [int(f.rsplit("_", 1)[1]) for f in self.started() if f.startswith("pid_helper_")]
@@ -548,9 +553,9 @@ class Programs(unittest.TestCase):
         while self.runs(helper) and time.time() < end:
             time.sleep(0.05)
         self.assertFalse(self.runs(helper))
-        while threading.active_count() > threads and time.time() < end:   # the reader ends with the helper's pipe
+        while set(threading.enumerate()) - threads and time.time() < end:   # the reader ends with the helper's pipe
             time.sleep(0.05)
-        self.assertEqual(threading.active_count(), threads)
+        self.assertEqual(set(threading.enumerate()) - threads, set())   # those started here: one of an earlier test may end
 
     def test_the_job_object_of_windows_call_by_call(self):
         """kernel32 replaced by a record of the calls, on every system: the job is ended and its handle closed once; a
@@ -614,7 +619,7 @@ class Programs(unittest.TestCase):
         with self.assertRaises(IsolationRefused) as c:   # A is the one that never ends: both are stopped
             run_isolation_test(self.marked("deafA", "while True: time.sleep(1)\n"), self.marked("hB", HONEST),
                                env=ENV, rounds=8,
-                               round_timeout=1)
+                               round_timeout=SLOW)
         self.assertEqual(str(c.exception), "timeout: A")
         self.assertEqual(len(self.started()), 2)
         self.assert_gone()
@@ -624,7 +629,7 @@ class Programs(unittest.TestCase):
         for name, (body, expected) in cases.items():
             t = time.time()
             try:
-                run_isolation_test(h, self.marked(name, body), env=ENV, rounds=100, round_timeout=2)
+                run_isolation_test(h, self.marked(name, body), env=ENV, rounds=100, round_timeout=SLOW)
                 r = "result"
             except IsolationRefused as e:
                 r = e.reason
@@ -640,7 +645,8 @@ class Programs(unittest.TestCase):
                 "start_new_session=True)\n"
                 "open(os.path.join(%r, 'away_' + str(c.pid)), 'w').close()\n" % self.d + HONEST.split("\n", 1)[1])
         t = time.time()
-        self.assertEqual(run_isolation_test(h, self.script("away.py", "import os,sys\n" + away), env=ENV, rounds=100).S, 2)
+        self.assertEqual(run_isolation_test(h, self.script("away.py", "import os,sys\n" + away), env=ENV, rounds=100,
+                                            round_timeout=20).S, 2)
         self.assertLess(time.time() - t, 15)
         for f in os.listdir(self.d):
             if f.startswith("away_"):
@@ -652,7 +658,7 @@ class Programs(unittest.TestCase):
         h = self.script("h.py", HONEST)
         bet = self.script("bet.py", count % "(k % 2) & int(l)")
         for a, b in ((h, bet), (bet, h)):
-            r = run_isolation_test(a, b, env=ENV, rounds=400)
+            r = run_isolation_test(a, b, env=ENV, rounds=400, round_timeout=20)
             self.assertFalse(r.leak, r)
         k = [0, 0]
 
@@ -672,7 +678,7 @@ class Programs(unittest.TestCase):
         a = self.script("a.py", "import os,sys,time\nfor k, l in enumerate(sys.stdin):\n"
                         " while not os.path.exists(os.path.join(%r, str(k))):"
                         " time.sleep(0.001)\n print(0, flush=True)\n" % d)
-        self.assertEqual(run_isolation_test(a, b, env=ENV, rounds=100, round_timeout=3).rounds, 100)
+        self.assertEqual(run_isolation_test(a, b, env=ENV, rounds=100, round_timeout=20).rounds, 100)
 
     def test_a_party_that_writes_without_end_does_not_fill_the_memory(self):
         # A floods valid answers while the tester waits for B: what waits to be read is 2 lines, not all of them
@@ -696,8 +702,20 @@ class Programs(unittest.TestCase):
         # bad_answer, as on macOS Intel 3.9 on 20632df)
         text = "import os,sys,time\nsys.stdin.readline()\nos.close(0)\nprint(0, flush=True)\ntime.sleep(60)\n"
         with self.assertRaises(IsolationRefused) as c:
-            run_isolation_test(self.script("h.py", HONEST), self.script("shut.py", text), env=ENV, rounds=8, round_timeout=3)
+            run_isolation_test(self.script("h.py", HONEST), self.script("shut.py", text), env=ENV, rounds=8,
+                               round_timeout=20)
         self.assertEqual(str(c.exception), "exited: B")
+
+    def test_the_time_limit_of_a_round_is_the_one_given(self):
+        # no clock is read here: a slower machine only makes the first one later and the second has 23 seconds to start
+        h = self.script("h.py", HONEST)
+        late = self.script("late.py", "import sys,time\nfor k, l in enumerate(sys.stdin):\n"
+                           " if k == 0: time.sleep(float(sys.argv[1]))\n print(0, flush=True)\n")
+        with self.assertRaises(IsolationRefused) as c:   # shorter than the default: an answer after 3 seconds is late
+            run_isolation_test(h, late + ["3"], env=ENV, rounds=8, round_timeout=0.5)
+        self.assertEqual(c.exception.reason, "timeout")
+        # longer than the default: an answer after 7 seconds is in time
+        self.assertEqual(run_isolation_test(h, late + ["7"], env=ENV, rounds=200, round_timeout=30).rounds, 200)
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "bwrap is a Linux sandbox")
     def test_a_sandbox_without_die_with_parent_is_stopped_too(self):
@@ -710,7 +728,7 @@ class Programs(unittest.TestCase):
         with self.assertRaises(IsolationRefused) as c:
             run_isolation_test(self.script("h.py", HONEST),
                                self.marked("boxed", "print(0, flush=True)\nwhile True: time.sleep(1)\n"),
-                               env=ENV, rounds=8, round_timeout=2, wrapper_b=box)
+                               env=ENV, rounds=8, round_timeout=SLOW, wrapper_b=box)
         self.assertEqual(c.exception.reason, "timeout")
         self.assertLess(time.time() - t, 30)
         self.assertEqual(len(self.started()), 1)
