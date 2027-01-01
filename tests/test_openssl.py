@@ -445,6 +445,53 @@ class Chains(unittest.TestCase):
         got = run(["ts", "-verify", *O.CHAIN, "-digest", DIGEST, "-in", self.p("kept.tsr"), "-CAfile", self.p("root.crt")])
         self.assertEqual(got.returncode, 0, got.stderr)
 
+    def test_rule_6_a_token_openssl_reads_whole(self):
+        """token_read_whole: what token_with_admitted_certificates takes away is read by openssl all the same. The control,
+        for each token: openssl verifies what was kept, so without this function the work would take it"""
+        self.cert("root", "r", "ca", key="p256")
+        self.cert("tsa", "t", "tsa", "root", key="p256")
+        self.cert("old", "o", "ca", key="rsa1024")
+        good = self.reply(["old"])
+        self.assertEqual(O.token_with_admitted_certificates(good, at=AT)[1], ["weak_key"])
+        self.assertIs(O.token_read_whole(good, self.d, run), True)
+        items, tlv = O._der_items, O._tlv
+
+        def more(extra):
+            """`good` with `extra` after the certificates of its token"""
+            status, token = items(items(good)[0][1])
+            kind, content = items(token[1])
+            sd = b"".join(tlv(t, v + (extra if t == 0xA0 else b"")) for t, v in items(items(content[1])[0][1]))
+            return tlv(0x30, tlv(*status) + tlv(0x30, tlv(*kind) + tlv(0xA0, tlv(0x30, sd))))
+        self.assertEqual(more(b""), good)
+        old = base64.b64decode(b"".join(self.pem("old").split(b"-----")[2].split()))
+        for extra, want in ((b"\x05\x00", False), (b"\x30\x00", False), (b"\x31" + old[1:], False),
+                            (old[:-1] + b"\x00", True), (old + b"\x02\x01\x00", False),
+                            (tlv(0xA4, b"\x05\x00"), False), (old, True),
+                            (tlv(0xA2, b"\x05\x00"), True)):   # the last: an attribute certificate, RFC 5652 10.2.2
+            reply = more(extra)
+            kept, left = O.token_with_admitted_certificates(reply, at=AT)
+            self.assertTrue(left, extra[:8])
+            self.put("kept.tsr", kept)
+            got = run(["ts", "-verify", *O.LOOSE, "-digest", DIGEST, "-in", self.p("kept.tsr"),
+                       "-CAfile", self.p("root.crt")])
+            self.assertEqual(got.returncode, 0, (extra[:8], got.stderr))
+            self.assertIs(O.token_read_whole(reply, self.d, run), want, extra[:8])
+        for bad in (b"", b"\x30\x00", good[:-1], good + b"\x00", tlv(0x30, tlv(0x30, b"\x02\x01\x02")), tlv(0x04, good),
+                    tlv(0x30, tlv(0x30, b"\x02\x01\x00") + b"\x05\x00")):
+            with self.assertRaises(ValueError, msg=bad[:8]):
+                O.token_read_whole(bad, self.d, run)
+        # rule 1: an exit status without the words on the input is no answer
+        for err, want in ((b"Can't open \"x\" for reading, No such file or directory\n", None), (b"", None),
+                          (b"Error reading SMIME Content Info\n", False)):
+            def fake(args, err=err):
+                return subprocess.CompletedProcess(args, 2, b"", err)
+            if want is None:
+                with self.assertRaises(O.NotRun) as c:
+                    O.token_read_whole(good, self.d, fake)
+                self.assertEqual(c.exception.reason, "no_answer")
+            else:
+                self.assertIs(O.token_read_whole(good, self.d, fake), want)
+
     def test_rule_6_reads_the_keys_openssl_writes(self):
         """path_key_problem on certificates made by openssl, read back as DER"""
         for key, want in (("rsa2048", None), ("p256", None), ("p384", None), ("bp256", None), ("bp384", None),

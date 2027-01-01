@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.2 (2027-01-01)
+
+- `nucleo/arguments.py`, new: the rule "A private key on the command line" of README.md. `private_keys(argv, public=())` gives
+  the arguments with the form of a private key, `repeats(text, keys)` says whether a text repeats one, `KeyParser` is argparse
+  with both. Tests: `tests/test_arguments.py`. The works that copy the core take it one by one: a copy alone changes nothing.
+- `openssl.token_read_whole(reply, folder, run)`, new: whether openssl reads a token with every certificate it came with, also
+  those that `token_with_admitted_certificates` takes out. Test: `test_rule_6_a_token_openssl_reads_whole`.
+
 ## 0.11.1 (2026-12-31)
 
 - `json_loads_strict` refuses a number with a digit that is not 0-9. The json of Python without its C module, up to

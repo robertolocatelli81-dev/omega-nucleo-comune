@@ -323,18 +323,20 @@ class TheCoreSaysNothingElse(unittest.TestCase):
 
     def test_census(self):
         src = self.source()
-        self.assertEqual(sorted(src), ["__init__.py", "bell_beacon.py", "canonical.py", "ed25519_order.py", "ed448_order.py",
-                                       "evidence_record.py", "files.py", "isolation.py", "jsonio.py", "longterm.py",
+        self.assertEqual(sorted(src), ["__init__.py", "arguments.py", "bell_beacon.py", "canonical.py", "ed25519_order.py",
+                                       "ed448_order.py", "evidence_record.py", "files.py", "isolation.py", "jsonio.py", "longterm.py",
                                        "mldsa.py", "openssl.py", "programs.py", "registry.py", "rfc3161.py"])
         # 0.6.0: bell_beacon reads the texts it is given, opens nothing, starts nothing; a refusal names a field or
         # a position, never a value (tests/test_bell_beacon.py, Generated)
         # 0.6.0: registry and longterm likewise, and they read no clock: the time of a check is given by the caller
         # 0.7.0: ed25519_order is arithmetic on the bytes it is given: no file, no child, no clock; 0.9.0: ed448_order too
         # 0.11.0: evidence_record reads the bytes it is given, and no clock
-        for name in ("bell_beacon.py", "registry.py", "longterm.py", "ed25519_order.py", "ed448_order.py",
+        # 0.11.2: arguments looks whether a name is there and opens nothing; its KeyParser ends through the error() of argparse,
+        # which writes to stderr: a fixed text, or a message without the key (tests/test_arguments.py)
+        for name in ("arguments.py", "bell_beacon.py", "registry.py", "longterm.py", "ed25519_order.py", "ed448_order.py",
                      "evidence_record.py"):
             self.assertIsNone(re.search(r"\bopen\(|subprocess|environ|import (socket|urllib|http)", src[name]), name)
-        for name in ("registry.py", "longterm.py", "ed25519_order.py", "ed448_order.py", "evidence_record.py"):
+        for name in ("arguments.py", "registry.py", "longterm.py", "ed25519_order.py", "ed448_order.py", "evidence_record.py"):
             self.assertIsNone(re.search(r"time\.time|datetime|\bnow\(|localtime|gmtime\(\)", src[name]), name)
         every = "\n".join(src.values())
         self.assertEqual(set(re.findall(r"""environ(?:\.get\(|\[)\s*["'](\w+)["']""", every)),
@@ -345,7 +347,8 @@ class TheCoreSaysNothingElse(unittest.TestCase):
         # 0.3.0: anchors_above reads the caller's anchors and writes certificates in the caller's private folder
         opened = {n: re.findall(r"(?<![.\w])open\([^#\n]*[^#\s]", s) for n, s in src.items()}
         self.assertEqual({n: lines for n, lines in opened.items() if lines},
-                         {"openssl.py": ['open(ca_file, "rb") as f:', 'open(path, "wb") as f:'],
+                         {"openssl.py": ['open(ca_file, "rb") as f:', 'open(path, "wb") as f:',
+                                         'open(path, "wb") as f:'],   # 0.11.2: the token, in the private folder of the caller
                           # 0.11.0: in a private folder of its own, the token and the certificates; the signer openssl wrote
                           "rfc3161.py": ['open(path, "wb") as f:', 'open(signer, "rb") as f:']})
         self.assertEqual(sorted(n for n, s in src.items() if re.search(r"subprocess\.(run|Popen|call|check_)", s)),

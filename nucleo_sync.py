@@ -32,9 +32,9 @@ from nucleo.programs import run_program  # noqa: E402
 
 FORMAT = "omega-nucleo-manifest/1"
 MANIFEST = "NUCLEO_MANIFEST.json"
-MODULES = ("__init__.py", "bell_beacon.py", "canonical.py", "ed25519_order.py", "ed448_order.py", "evidence_record.py",
-           "files.py", "isolation.py", "jsonio.py", "longterm.py", "mldsa.py", "openssl.py", "programs.py", "registry.py",
-           "rfc3161.py")
+MODULES = ("__init__.py", "arguments.py", "bell_beacon.py", "canonical.py", "ed25519_order.py", "ed448_order.py",
+           "evidence_record.py", "files.py", "isolation.py", "jsonio.py", "longterm.py", "mldsa.py", "openssl.py",
+           "programs.py", "registry.py", "rfc3161.py")
 LEGAL = ("LICENSE", "NOTICE")   # Apache-2.0 §4: a copy carries the licence and the NOTICE
 FILES = MODULES + LEGAL
 KEYS = ("files", "format", "nucleo_commit", "nucleo_version")

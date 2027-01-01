@@ -453,3 +453,25 @@ ordinato si ordina (LKSG_4.ers ne ha uno).
 DER al record intero, e i tetti sono nostri.
 **Non fatto:** RFC 6283 (XML); gli attributi `aa-er-internal` ed `aa-er-external` di RFC 4998 (appendice A: il record dentro
 una firma CMS); la revoca dei certificati delle marche.
+
+## Chiave privata sulla riga di comando — `nucleo/arguments.py` (0.11.2, 01/01/2027)
+
+Fonte: cryptovalid 0.35.1, commit 74a97ba, `verifier.py` (`_is_path`, `_in_folder`, `_is_key`, `_secrets`, `hide`, `Parser`).
+
+Uguale: le forme (PEM, 43 cifre, gruppi, coppie, righe della stessa lunghezza), il percorso che c'è, la cartella che c'è, il
+rifiuto prima di lavorare, l'esito mai toccato.
+
+Cambiato:
+
+1. **Niente stato del processo.** Là `_ARGV` e `_DECLARED` sono liste comuni riempite da un decoratore; qui la funzione riceve
+   gli argomenti e i nomi delle opzioni pubbliche, e vale anche per un comando senza argparse. Il controllo è prima
+   dell'analisi degli argomenti, non dopo.
+2. **Un errore non si taglia, si sostituisce.** `hide` toglieva i pezzi dal messaggio; qui `repeats` dice se c'è un pezzo di 20
+   caratteri e il messaggio diventa `KEY_AS_ARGUMENT`.
+3. **`NOME=VALORE` si guarda a parti**, fino a tre (`--key=checkout=FILE`): ap2-evidence-pack dà così i suoi file. Chiude anche
+   `CARTELLA/a.json=CHIAVE`, limite dichiarato in cryptovalid.
+4. **Due forme in più**: l'elenco di 31 o più byte in decimale (il file di chiave di Solana) e il seme segreto di Stellar, di
+   sole maiuscole.
+5. **Gruppi di sole cifre 0-9 non sono una chiave**: erano rifiutati cinque numeri di dieci cifre dati come cinque argomenti
+   (trovato dal confronto delle uscite normali di ap2-evidence-pack; 32 byte a caso senza una lettera: 1 volta su 10^13).
+6. **Un valore pubblico con dentro un PEM è rifiutato**, uno con spazi e senza PEM no (là: rifiutato se ha spazi).

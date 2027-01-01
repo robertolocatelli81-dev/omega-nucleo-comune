@@ -4,14 +4,15 @@ The common core of Roberto Locatelli's works. The works stay separate; the core 
 copies it into each of them (vendoring), with a manifest of sha256 digests: every work stays installable alone, with
 no new dependency, and its CI tells a copy that was changed or left behind.
 
-Version 0.11.1. Standard library only (PyNaCl 1.6.2 or later, when installed, makes `ed25519_order.key_problem` faster; nothing needs it), Python >= 3.9, Linux, macOS and Windows. Licence Apache-2.0 (LICENSE, NOTICE).
+Version 0.11.2. Standard library only (PyNaCl 1.6.2 or later, when installed, makes `ed25519_order.key_problem` faster; nothing needs it), Python >= 3.9, Linux, macOS and Windows. Licence Apache-2.0 (LICENSE, NOTICE).
 
 | Module | Functions |
 |---|---|
 | `nucleo/programs.py` | `which_absolute(name)`: a program of an absolute PATH folder (on Windows one that names its drive), never the current folder; `run_program(argv, env=, timeout=)`: no shell (on Windows a `.bat` or `.cmd` file is refused: the system would run it through `cmd.exe`), the environment given and nothing else, stdin empty |
+| `nucleo/arguments.py` | `private_keys(argv, public=())`, `repeats(text, keys)`, `KEY_AS_ARGUMENT`, `KeyParser` (0.11.2): a private key given on the command line by mistake, found before the command does anything. Rule "A private key on the command line" below |
 | `nucleo/files.py` | `create_exclusive`, `create_private`, `private_tmpdir`: a random name, `O_CREAT\|O_EXCL\|O_NOFOLLOW`, at most 64 tries and only on a name already taken; on Windows the access list of the owner alone, and a name the system reserves is refused; `read_regular(path, limit)` (0.7.0): the bytes of a regular file of at most `limit` bytes, a FIFO, a device or a folder refused without blocking, a file whose size or modification time changes while read refused (`ReadRefused`) |
 | `nucleo/jsonio.py` | `json_loads_strict(s, max_depth=512)`: the loader for data from outside, under the rule "Strict JSON" below; `json_loads_bounded(s, max_depth=512)`: nesting refused by a linear scan before the parser, the same bound on every Python, every encoding json.loads reads and wherever the caller stands in its stack (no other rule: duplicates, NaN, a BOM in bytes pass as in json.loads) |
-| `nucleo/openssl.py` | `run_openssl(args, env=, timeout=)`: openssl's answer, or `NotRun`; `anchors_above(...)`; `CHAIN`: the options of a chain check (`LOOSE`, 0.8.0: rule 2 alone, for certificates rule 6 has judged); `weak_token_signature(reply, at=)`, `SIGNER_DIGESTS` (0.5.0; `at` and the day of the digests of 224 bits, 0.8.0); `path_key_problem(certs, at=)`, `admitted_certificates(pem, at=)`, `token_with_admitted_certificates(reply, at=)`, `KEY_REASONS`, `ADMITTED` (0.8.0; the reasons `eddsa_point` and `rsa_key`, `RSA_MAX_BITS` and `RSA_WORK`, 0.9.0; `EDDSA_WORK`, 0.9.1); `rsa_key_problem(n, e, at=)` (0.10.0): rule 6 for an RSA key that is not in a certificate; `token_time(reply)`, `TokenTime`, `TokenTimeRefused`, `TIME_REASONS` (0.10.0): the time a token states and its accuracy, rule 7; `token_imprint(reply)` (0.11.0): what it covers. Rule "A check by openssl" below |
+| `nucleo/openssl.py` | `run_openssl(args, env=, timeout=)`: openssl's answer, or `NotRun`; `anchors_above(...)`; `CHAIN`: the options of a chain check (`LOOSE`, 0.8.0: rule 2 alone, for certificates rule 6 has judged); `weak_token_signature(reply, at=)`, `SIGNER_DIGESTS` (0.5.0; `at` and the day of the digests of 224 bits, 0.8.0); `path_key_problem(certs, at=)`, `admitted_certificates(pem, at=)`, `token_with_admitted_certificates(reply, at=)`, `KEY_REASONS`, `ADMITTED` (0.8.0; the reasons `eddsa_point` and `rsa_key`, `RSA_MAX_BITS` and `RSA_WORK`, 0.9.0; `EDDSA_WORK`, 0.9.1); `rsa_key_problem(n, e, at=)` (0.10.0): rule 6 for an RSA key that is not in a certificate; `token_time(reply)`, `TokenTime`, `TokenTimeRefused`, `TIME_REASONS` (0.10.0): the time a token states and its accuracy, rule 7; `token_imprint(reply)` (0.11.0): what it covers; `token_read_whole(reply, folder, run)` (0.11.2): whether openssl reads the token as it came. Rule "A check by openssl" below |
 | `nucleo/rfc3161.py` | `token_check(anchors, env=, timeout=, untrusted=)` (0.11.0): a function that checks a RFC 3161 token (`token_of(reply)`: the one of an authority's reply) and answers `verified`, `violated` or `not_established` with a word on why, also for the tokens `openssl ts -verify` does not read; `token_problem(token, signer, anchors, others, stands)`: the part of it for a work that verifies signature and path itself. Rules 9 and 10 of "A check by openssl" below |
 | `nucleo/evidence_record.py` | `verify_record(der, objects, check_token, now)`, `read_record(der)`, `next_imprint(...)`, `append_stamp(...)` (0.11.0): an EvidenceRecord of RFC 4998 in DER, of any tool: read, verified, made and renewed. Rule "Evidence records" below |
 | `nucleo/mldsa.py` | `mldsa_private_class(level)`: the private key class of `cryptography` for ML-DSA-44, -65 or -87 when the ALGORITHM is there, else None: the module `mldsa` can be there without it (the Linux wheel of 47.0.0) |
@@ -203,6 +204,38 @@ with B under `bwrap --tmpfs /tmp` gives S = 2 (both in tests/test_isolation.py);
 parties on one core (`taskset -c 0`, the parties of the prototype) gives S from 2.4 to 3.5 from one run to the next,
 with the load of the machine, and `leak` at 1200 rounds (S = 3.0, and 3.0 with B under bwrap): bwrap does not isolate
 a shared core.
+
+## A private key on the command line (rule of version 0.11.2)
+
+A private key typed, or expanded by the shell (`$(cat key.pem)`), in the place of a file's name, of a value or of a
+subcommand comes out of the errors of argparse, out of a receipt that names the file it did not find, and stays in logs.
+`nucleo/arguments.py` finds it in the arguments before the command reads or writes anything.
+
+1. **Refused, never cut.** A command that gets such an argument where it takes none as public ends with its error of use
+   and does not repeat it: `KEY_AS_ARGUMENT` is the text. An outcome is never searched nor changed: a seed and a digest have
+   one form, and cutting the argument out of an outcome takes true digests out of it.
+2. **The forms.** A PEM, whole or cut, of any label; 43 or more base64 or base64url digits with letters of both cases, or
+   43 or more hexadecimal digits, in one run (`0x`, `-` and `_` allowed), in groups with white space between them (one letter at
+   least), or in lines of one length; 31 or more bytes one by one (`4f:5b:`, `0x4f, 0x5b`, a list of decimal numbers); a secret seed of Stellar. Also
+   split into many arguments, when the pieces are a PEM with its BEGIN line, groups or bytes.
+3. **Not a key:** a path that is there; a new name made of letters, digits and `_ . + ~ -` in a folder that is there
+   (`./NAME` is the way to ask for a name with the form of a key); a run with a `.` beside it. Of any other name in such a
+   folder the name is looked at, without the folder (there `./` does not help: another name does), and of `NAME=VALUE` the two
+   apart.
+4. **Public values are named by the command:** `public` lists the options (or the places) whose value may have that form: a
+   public key, a digest, a key id. Every option and every place of a work is in that list or in a list of the others kept by
+   a test, so that a new one turns the test red. A PEM is refused there too.
+5. **Errors.** A public value that an error of argparse would repeat is not repeated either (`KeyParser`): there nothing
+   says that it is what the user meant.
+
+Not recognised, and to be said by the work: a seed typed where a public value of the same form goes; base64 lines of a key
+without its BEGIN line, each an argument of its own; a key after a `.` or a letter (`a.jsonKEY`), or that is the whole name of a file in a
+folder that is there (`FOLDER/KEY`); base64 with a `/` and letters of one case; secrets shorter than 43 characters (the 40 of an AWS secret
+key, a seed of the XRP Ledger) and words (BIP-39); keys in base32 or bech32, of one case (age, Nostr), but the one of Stellar;
+hexadecimal groups with another mark between them (`4f5b:6c7d:`), or a key with an escape inside it (`%20`). An argument is visible to other processes of the machine, and stays in the
+history of the shell, whatever the command does. Refused as a key though it is none: a long name or path with letters of both
+cases and no extension, of a file that is not there (two long words with a space between them too), and a number of 43 or more
+digits. A work that takes such a value names it as public.
 
 ## Strict JSON (rule of version 0.2.0)
 
@@ -448,7 +481,8 @@ it after reading), floats as Python floats.
    a token (the field `certificates` of SignedData, RFC 5652 section 5.1, is under no signature: the token's signature
    still holds). Each returns what it kept and the reasons of what it left out. Whatever path openssl then builds is
    made of admitted keys; a certificate of another key off the path changes nothing, and a weak certificate of the name
-   of one on the path is not chosen in its place. That check runs with `LOOSE` (`-auth_level 1 -propquery ""`, rule 2
+   of one on the path is not chosen in its place. What openssl then reads is not the token as it came. So a work that gives openssl what was kept also asks
+   `token_read_whole(reply, folder, run)` (0.11.2), and takes no token for which it is False. That check runs with `LOOSE` (`-auth_level 1 -propquery ""`, rule 2
    alone), since the keys are already judged: level 2 would refuse RSA of 1900 to 2047 bits, and RSA under 1900 bits
    on a day of a proof before 2019-10-01. A work that checks a certificate with `verify` also calls
    `path_key_problem([leaf], at=)`. When the check on what was kept is refused and something was left out, the work
@@ -692,7 +726,7 @@ python3 nucleo_sync.py check <repo>                 # 0 identical, 1 modified/st
 `node_modules`; a folder it cannot list, or a linked folder with a manifest in it, is a refusal. The commit it prints is
 the one the manifest names: what it compares is the files. `copy` never writes through a link.
 
-The vendored folder holds the fourteen modules (fifteen files with `__init__.py`), LICENSE, NOTICE and `NUCLEO_MANIFEST.json`. The work marks it
+The vendored folder holds the fifteen modules (sixteen files with `__init__.py`), LICENSE, NOTICE and `NUCLEO_MANIFEST.json`. The work marks it
 `<pkg>/_nucleo/** -text` in `.gitattributes`, so that every system checks out the bytes the manifest names.
 
 ## Tests
@@ -761,6 +795,13 @@ falls in the same tick of the file system's clock moves neither size nor time. T
 a caller whose writers may run at the same time takes a lock they honour.
 
 Where each function comes from and what changed: DIFFERENZE.md.
+
+## 0.11.2 (dated 2027-01-01, the day of its last changes; released when the tag `v0.11.2` has its GitHub release)
+
+- `nucleo/arguments.py`, new: a private key given as an argument by mistake. Rule "A private key on the command line".
+- `openssl.token_read_whole(reply, folder, run)`, new: whether openssl reads a token with every certificate it came with,
+  for a work that gives it the output of `token_with_admitted_certificates`. Rule 6 of "A check by openssl".
+  No answer of an earlier function changes.
 
 ## 0.11.1 (dated 2026-12-31, the day of its last changes; released when the tag `v0.11.1` has its GitHub release)
 
