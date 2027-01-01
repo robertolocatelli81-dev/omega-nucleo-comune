@@ -456,7 +456,7 @@ una firma CMS); la revoca dei certificati delle marche.
 
 ## Chiave privata sulla riga di comando — `nucleo/arguments.py` (0.11.2, 01/01/2027)
 
-Fonte: cryptovalid 0.35.1, commit 74a97ba, `verifier.py` (`_is_path`, `_in_folder`, `_is_key`, `_secrets`, `hide`, `Parser`).
+Fonte: cryptovalid 0.35.1, commit b461852, `verifier.py` (`_is_path`, `_in_folder`, `_is_key`, `_secrets`, `hide`, `Parser`).
 
 Uguale: le forme (PEM, 43 cifre, gruppi, coppie, righe della stessa lunghezza), il percorso che c'è, la cartella che c'è, il
 rifiuto prima di lavorare, l'esito mai toccato.

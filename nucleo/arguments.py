@@ -4,7 +4,7 @@
 before the command does anything, so that no error, receipt or log repeats it. Rule "A private key on the command line" of
 README.md. An outcome is never searched nor cut: a seed and a digest have one form.
 
-From cryptovalid `verifier.py` 0.35.1 (commit 74a97ba), with the changes written in DIFFERENZE.md."""
+From cryptovalid `verifier.py` 0.35.1 (commit b461852), with the changes written in DIFFERENZE.md."""
 import argparse
 import os
 import re
