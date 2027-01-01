@@ -211,7 +211,9 @@ class Arguments(unittest.TestCase):
     def test_a_windows_pipe_is_not_looked_at(self):
         pipe = "\\\\.\\pipe\\" + "Ledger"
         with mock.patch.object(A.os, "name", "nt"), mock.patch.object(A.os.path, "lexists", return_value=False) as look:
-            self.assertEqual(A.private_keys([pipe, pipe.replace("\\", "/").upper()]), [])
+            self.assertEqual(A.private_keys([pipe, pipe.replace("\\", "/").upper(), pipe + "\\a.b-" + "f" * 64]), [])
+            for arg in (pipe + " " + "f" * 64, pipe[:9] + " " + "f" * 64, pipe + "," + "f" * 64):   # a key after the name
+                self.assertTrue(A.private_keys([arg]), arg)
             look.assert_not_called()
             A.private_keys(["x"])
             look.assert_called()

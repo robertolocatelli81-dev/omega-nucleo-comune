@@ -36,15 +36,16 @@ def _is_key(run: str) -> bool:
 
 def _texts(arg: str) -> List[str]:
     """What of `arg` can be a key: nothing of a path that is there, nor of a new name in a folder that is; of another name in
-    such a folder the name alone (`FOLDER/a.json KEY`); of NAME=VALUE the two apart. A Windows named pipe is known by its
-    name: looking at it takes one of its instances."""
+    such a folder the name alone (`FOLDER/a.json KEY`); of NAME=VALUE the two apart. A Windows named pipe is
+    not looked at, since that takes one of its instances: it is a name in a folder that is there."""
     found: List[str] = []
     for _ in range(3):   # --option=NAME=VALUE
-        if os.name == "nt" and arg.replace("/", "\\").lower().startswith("\\\\.\\pipe\\") or os.path.lexists(arg):
+        pipe = os.name == "nt" and arg.replace("/", "\\").lower().startswith("\\\\.\\pipe\\")
+        if not pipe and os.path.lexists(arg):
             return found
-        folder, name = os.path.split(arg)
-        if folder.strip("/") and os.path.isdir(folder):
-            if re.fullmatch(r"[\w.+~-]*", name):
+        folder, name = (arg[:9], arg[9:]) if pipe else os.path.split(arg)
+        if pipe or folder.strip("/") and os.path.isdir(folder):
+            if re.fullmatch(r"[\w.+~\\-]*" if pipe else r"[\w.+~-]*", name):
                 return found
             arg = name
         m = _NAME.match(arg)
